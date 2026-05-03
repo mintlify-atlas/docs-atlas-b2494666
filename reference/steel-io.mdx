@@ -1,0 +1,82 @@
+---
+title: "steel/io — I/O and display functions reference"
+description: "Reference for Steel's I/O functions: display, displayln, write, read, newline, and port-based input/output available in the steel/io module."
+---
+
+Steel's I/O functions cover standard output display, reading from stdin, and working with string ports. The core display functions (`display`, `displayln`, `write`) are part of the `steel/base` prelude and require no explicit import. Port operations require `(require-builtin steel/ports)`.
+
+## Output
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `display` | `(display val)` | Print value without quotes or newline |
+| `displayln` | `(displayln val ...)` | Print values followed by a newline |
+| `write` | `(write val)` | Print machine-readable representation |
+| `writeln` | `(writeln val)` | `write` followed by a newline |
+| `newline` | `(newline)` | Print a newline character |
+| `print` | `(print val)` | Alias for `display` |
+| `println` | `(println val)` | Alias for `displayln` |
+| `stdout-simple-displayln` | `(stdout-simple-displayln val)` | Low-level display to stdout |
+
+```scheme
+> (display "hello")         ;; prints: hello
+> (displayln "hello")       ;; prints: hello\n
+> (write "hello")           ;; prints: "hello"  (with quotes)
+> (write '(1 2 3))          ;; prints: (1 2 3)
+> (displayln "x = " 42)     ;; prints: x = 42\n
+```
+
+<Note>
+`display` shows strings without surrounding quotes and characters without the `#\` prefix. `write` produces output that can be read back by the Steel reader.
+</Note>
+
+## Input
+
+```scheme
+;; Read a single expression from stdin
+(define x (read))
+
+;; Read entire stdin as a string
+(define contents (read-to-string (current-input-port)))
+```
+
+## String ports
+
+String ports let you capture output to a string or feed a string as an input port:
+
+```scheme
+;; Capture display output into a string
+(define result
+  (open-output-string))
+
+(write-string "hello world" result)
+(get-output-string result)  ;; => "hello world"
+
+;; Read from a string
+(define in (open-input-string "(+ 1 2)"))
+(read in)  ;; => (+ 1 2)
+```
+
+## Port operations
+
+After `(require-builtin steel/ports)`:
+
+| Function | Description |
+|----------|-------------|
+| `open-input-file` | `(open-input-file path) -> input-port?` |
+| `open-output-file` | `(open-output-file path) -> output-port?` |
+| `close-input-port` | Close an input port |
+| `close-output-port` | Close an output port |
+| `read-char` | Read one character from a port |
+| `peek-char` | Peek at next character without consuming |
+| `read-line` | Read a line from a port |
+| `eof-object?` | Is the value an EOF object? |
+| `read-port-to-string` | Read all remaining content from port |
+
+```scheme
+(require-builtin steel/ports)
+
+(define p (open-input-file "data.txt"))
+(define contents (read-port-to-string p))
+(close-input-port p)
+```

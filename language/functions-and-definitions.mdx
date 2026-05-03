@@ -1,0 +1,341 @@
+---
+title: "Functions and Definitions: define, lambda, and let"
+description: "How to define variables and functions in Steel using define, lambda, let, let*, letrec, named let, begin, tail calls, rest args, and keyword arguments."
+---
+
+Everything in Steel is an expression that evaluates to a value. Definitions, lambdas, let bindings, and control flow forms all follow this rule. Functions implicitly return the last expression in their body; if no value is produced, they return `#<void>`. Steel performs tail-call optimization (TCO), making deep recursion safe as long as the recursive call is in tail position.
+
+<CardGroup cols={2}>
+  <Card title="define" icon="equals">
+    Binds a name to a value at the top level or inside a function body. Short form places the name and parameters in a list.
+  </Card>
+  <Card title="lambda" icon="function">
+    Creates an anonymous function. Captures its lexical environment, making closures straightforward. Also written `λ`.
+  </Card>
+  <Card title="let / let* / letrec" icon="brackets-curly">
+    Local binding forms. `let*` allows sequential bindings; `letrec` allows mutually recursive definitions.
+  </Card>
+  <Card title="Tail-call optimization" icon="rotate">
+    Calls in tail position do not consume stack. Named `let` loops are the idiomatic way to write iterative algorithms.
+  </Card>
+</CardGroup>
+
+## Defining values with `define`
+
+`define` binds a name to a value at the top level or inside a function body:
+
+```scheme
+(define x "hello world")
+
+(displayln x)  ;; prints "hello world"
+```
+
+`define` expressions themselves return `#<void>` and are not printed at the REPL.
+
+### Defining functions
+
+<CodeGroup>
+
+```scheme Short form
+;; Name and parameters together in a list
+(define (hello x y z)
+  (displayln x)
+  (displayln y)
+  (displayln z))
+
+(hello 10 20 30)
+```
+
+```scheme Long form
+;; Explicit lambda on the right-hand side
+(define hello (lambda () (displayln "hi")))
+```
+
+```scheme Internal define
+;; define inside a body creates a locally scoped binding
+(define (foo y)
+  (define z (+ 10 y))
+  (+ z z))
+```
+
+</CodeGroup>
+
+## Lambda expressions
+
+`lambda` creates an anonymous function. The Greek letter `λ` is accepted as an alias:
+
+```scheme
+(lambda (x) (* x x))
+(λ (x) (* x x))       ;; identical
+```
+
+Lambdas capture their lexical environment, making closures straightforward:
+
+```scheme
+(define (make-adder n)
+  (lambda (x) (+ x n)))
+
+(define add5 (make-adder 5))
+(add5 10)  ;; => 15
+```
+
+A lambda with no fixed parameters receives all arguments as a list:
+
+```scheme
+((lambda x x) 3 4 5 6)  ;; => '(3 4 5 6)
+```
+
+## Rest arguments
+
+A dot before the final parameter collects any remaining arguments into a list:
+
+```scheme
+((lambda (x y . z) z) 3 4 5 6)  ;; => '(5 6)
+```
+
+This works in the short-form `define` syntax as well:
+
+```scheme
+(define (sum first . rest)
+  (apply + (cons first rest)))
+
+(sum 1 2 3 4)  ;; => 10
+```
+
+## Keyword arguments
+
+Steel supports keyword arguments using `#:` syntax. Each keyword names its corresponding parameter:
+
+```scheme
+(define (add #:first first #:second second)
+  (+ first second))
+
+(add #:first 3 #:second 7)  ;; => 10
+```
+
+Optional keyword arguments provide a default value inside square brackets:
+
+```scheme
+(define (add #:first [first 0] #:second [second 0])
+  (+ first second))
+
+(add)              ;; => 0
+(add #:first 5)    ;; => 5
+```
+
+Keywords and rest arguments can be combined:
+
+```scheme
+(define (add #:first [first 0] . args)
+  (apply + (cons first args)))
+
+(add #:first 1 2 3)  ;; => 6
+```
+
+## `let` bindings
+
+`let` creates locally scoped variable bindings. Bindings at the same level cannot reference each other:
+
+```scheme
+(let ([x 5]) x)           ;; => 5
+
+(let ([x 5]
+      [y 10])
+  (+ x y))                ;; => 15
+
+(let ([x 5])
+  (let ([y 2])
+    (+ x y)))              ;; => 7
+```
+
+<Warning>
+Variables at the same `let` level are not in scope for one another. This errors:
+
+```scheme
+(let ([x 5]
+      [y x])   ;; error: x is not yet in scope
+  (+ x y))
+```
+</Warning>
+
+## `let*`
+
+`let*` is a macro that expands to nested `let` forms, allowing each binding to reference earlier ones in the same clause:
+
+```scheme
+(let* ([x 5]
+       [y x])
+  (+ x y))  ;; => 10
+```
+
+## `letrec`
+
+`letrec` allows mutually recursive bindings — each variable is in scope for all the initializer expressions:
+
+```scheme
+(letrec ([even? (lambda (n) (if (= n 0) #t (odd? (- n 1))))]
+         [odd?  (lambda (n) (if (= n 0) #f (even? (- n 1))))])
+  (even? 10))  ;; => #true
+```
+
+## Named `let`
+
+Named `let` combines a binding form with a recursive function definition. Provide a name, then a list of `[parameter initial-value]` pairs, then the body. The function calls itself by the given name:
+
+```scheme
+(let fac ([n 10])
+  (if (zero? n)
+      1
+      (* n (fac (sub1 n)))))  ;; => 3628800
+```
+
+Named let is the idiomatic way to write loops in Steel:
+
+```scheme
+(let loop ([numbers '(3 -2 1 6 -5)]
+           [nonneg '()]
+           [neg '()])
+  (cond
+    [(null? numbers) (list nonneg neg)]
+    [(>= (car numbers) 0)
+     (loop (cdr numbers) (cons (car numbers) nonneg) neg)]
+    [else
+     (loop (cdr numbers) nonneg (cons (car numbers) neg))]))
+;; => '((6 1 3) (-5 -2))
+```
+
+## `begin`
+
+`begin` sequences expressions and returns the value of the last one. It is useful when you need multiple side effects in a context that expects a single expression:
+
+```scheme
+(begin
+  (displayln "step one")
+  (displayln "step two")
+  42)   ;; => 42
+```
+
+## Tail calls and TCO
+
+Steel performs tail-call optimization (TCO). A call in tail position — the last thing a function does before returning — does not consume stack space. This makes deep recursion safe as long as the recursive call is in tail position:
+
+```scheme
+(define (count-down n)
+  (if (= n 0)
+      (displayln "done!")
+      (count-down (- n 1))))  ;; tail call — safe for large n
+
+(count-down 1000000)
+```
+
+<Note>
+Named `let` loops are also TCO when the self-call is in tail position. This is the recommended way to write iterative algorithms.
+</Note>
+
+<Tip>
+To convert a recursive function to a tail-recursive one, introduce an accumulator parameter and pass the intermediate result as an argument rather than doing work after the recursive call.
+</Tip>
+
+## Conditional expressions
+
+### `if`
+
+`if` is the fundamental conditional. The else branch is optional; omitting it returns `#<void>` when the condition is false:
+
+```scheme
+(if (> 3 2) 'yes 'no)               ;; => 'yes
+(if #f "found true" "found false")  ;; => "found false"
+```
+
+### `cond`
+
+`cond` tests a sequence of clauses and evaluates the body of the first one whose test is true. `else` is a catch-all:
+
+```scheme
+(cond
+  [(> 3 2) 'greater]
+  [(< 3 2) 'less])
+;; => 'greater
+
+(cond
+  [(> 3 3) 'greater]
+  [(< 3 3) 'less]
+  [else    'equal])
+;; => 'equal
+```
+
+### `case`
+
+`case` matches a value against literal datums:
+
+```scheme
+(case (* 2 3)
+  [(2 3 5 7) 'prime]
+  [(1 4 6 8 9) 'composite])
+;; => 'composite
+
+(case (car '(c d))
+  [(a e i o u) 'vowel]
+  [(w y)       'semivowel]
+  [else        'consonant])
+;; => 'consonant
+```
+
+### `when` and `unless`
+
+`when` evaluates its body only when the condition is true; `unless` evaluates only when false. Both return `#<void>` otherwise:
+
+```scheme
+(when (> x 0)
+  (displayln "positive"))
+
+(unless (null? lst)
+  (displayln (car lst)))
+```
+
+### `and` and `or`
+
+`and` returns the last value if all tests are truthy, `#false` otherwise. `or` returns the first truthy value, or `#false`:
+
+```scheme
+(and (= 2 2) (> 2 1))    ;; => #true
+(and 1 2 'c '(f g))      ;; => '(f g)
+(and)                     ;; => #true
+
+(or (= 2 2) (< 2 1))     ;; => #true
+(or #f #f #t)             ;; => #true
+(or)                      ;; => #false
+```
+
+## Writing a complete function
+
+The following steps show how to write a tail-recursive accumulator function from scratch:
+
+<Steps>
+  <Step title="Write the naive recursive version">
+    Start with a straightforward definition to verify correctness:
+
+    ```scheme
+    (define (sum-list lst)
+      (if (null? lst)
+          0
+          (+ (car lst) (sum-list (cdr lst)))))
+    ```
+  </Step>
+  <Step title="Identify the non-tail call">
+    The `+` wraps the recursive call, so `sum-list` is not in tail position. For large lists, this will overflow the stack.
+  </Step>
+  <Step title="Introduce an accumulator">
+    Move the work into an argument so the recursive call can be in tail position:
+
+    ```scheme
+    (define (sum-list lst)
+      (let loop ([remaining lst] [acc 0])
+        (if (null? remaining)
+            acc
+            (loop (cdr remaining) (+ acc (car remaining))))))
+
+    (sum-list '(1 2 3 4 5))  ;; => 15
+    ```
+  </Step>
+</Steps>

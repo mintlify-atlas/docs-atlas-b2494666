@@ -1,133 +1,99 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
-icon: 'star'
+title: "Steel — Scheme scripting engine for Rust"
+description: "Steel is a Scheme dialect and bytecode VM in Rust. Embed it in your application or run it standalone as a REPL and script interpreter."
 ---
 
-## Setting up
+Steel is a Scheme dialect implemented as a bytecode virtual machine in Rust. You can use it as a standalone scripting language or embed it directly into your Rust application, exposing your own functions and types to Scheme code with a clean, type-safe API.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get Steel running in your Rust project in minutes
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Installation" icon="download" href="/installation">
+    Install the Steel CLI, REPL, and standard library
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Language Guide" icon="book" href="/language/values-and-types">
+    Learn Steel's syntax, data types, and core features
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Embed in Rust" icon="code" href="/embedding/overview">
+    Call Rust functions from Scheme and vice versa
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What is Steel?
 
-Everything you need to create world-class documentation.
+Steel implements a substantial subset of R5RS Scheme with several modern additions inspired by Racket and Clojure. The interpreter compiles Scheme source to bytecode and executes it on a register-based VM, enabling tail-call optimization, first-class macros, and competitive performance.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+Key capabilities:
 
-## Make your content agent ready
+- **R5RS compliance** — standard Scheme syntax, `let`, `lambda`, `define`, proper tail calls
+- **Higher-order contracts** — enforce function pre/post conditions with `define/contract` and `->/c`
+- **Transducers** — Clojure-style composable data transformers with no intermediate allocations
+- **Rust FFI** — register any Rust function or struct with a single `register_fn` call
+- **Dylib modules** — ship Rust-backed Steel modules as native shared libraries
+- **Racket-style modules** — `require`/`provide` with hygienic `syntax-rules` macros
 
-Make your docs work for humans and AI agents alike.
+<Steps>
+  <Step title="Add steel-core to your Cargo.toml">
+    ```toml Cargo.toml
+    [dependencies]
+    steel-core = { git = "https://github.com/mattwparas/steel.git", branch = "master" }
+    ```
+  </Step>
+  <Step title="Create an Engine and run Scheme code">
+    ```rust main.rs
+    use steel::steel_vm::engine::Engine;
+    use steel::SteelVal;
 
-<Columns cols={2}>
-  <Card
-    title="Prompt component"
-    icon="robot"
-    href="/agent-ready/prompt"
-  >
-    Embed shareable AI prompts readers can copy or open in Cursor.
-  </Card>
-  <Card
-    title="Visibility"
-    icon="eye"
-    href="/agent-ready/visibility"
-  >
-    Show different content to humans and agents reading your docs.
-  </Card>
-  <Card
-    title="Contextual menu"
-    icon="bolt"
-    href="/agent-ready/contextual"
-  >
-    Give readers one-click access to Claude, ChatGPT, Cursor, and more.
-  </Card>
-  <Card
-    title="AI coding tools"
-    icon="wand-magic-sparkles"
-    href="/ai-tools/claude-code"
-  >
-    Set up Claude Code, Cursor, or Windsurf with Mintlify's skill.
-  </Card>
-</Columns>
+    fn main() {
+        let mut engine = Engine::new();
+        let result = engine.run("(+ 1 2 3)").unwrap();
+        assert_eq!(result, vec![SteelVal::IntV(6)]);
+        println!("Result: {:?}", result);
+    }
+    ```
+  </Step>
+  <Step title="Register your own Rust functions">
+    ```rust main.rs
+    use steel::steel_vm::engine::Engine;
+    use steel::steel_vm::register_fn::RegisterFn;
 
-## Need inspiration?
+    fn greet(name: String) -> String {
+        format!("Hello, {}!", name)
+    }
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+    fn main() {
+        let mut engine = Engine::new();
+        engine.register_fn("greet", greet);
+        engine.run(r#"(displayln (greet "Steel"))"#).unwrap();
+        // Prints: Hello, Steel!
+    }
+    ```
+  </Step>
+  <Step title="Explore the full feature set">
+    Read the [Language Guide](/language/values-and-types) to learn about macros, modules, contracts, and more.
+  </Step>
+</Steps>
+
+## Explore the docs
+
+<CardGroup cols={2}>
+  <Card title="Values and types" icon="layer-group" href="/language/values-and-types">
+    Integers, strings, booleans, symbols, and compound types
+  </Card>
+  <Card title="Contracts" icon="shield-check" href="/language/contracts">
+    Higher-order contracts for design-by-contract programming
+  </Card>
+  <Card title="Transducers" icon="arrows-rotate" href="/language/transducers">
+    Compose efficient data pipelines without intermediate allocations
+  </Card>
+  <Card title="Dylib FFI" icon="plug" href="/embedding/dylib-ffi">
+    Build native Steel modules backed by arbitrary Rust crates
+  </Card>
+  <Card title="Built-in libraries" icon="database" href="/reference/builtins-overview">
+    Complete reference for all built-in Steel modules
+  </Card>
+  <Card title="Standard library" icon="box-archive" href="/reference/stdlib-overview">
+    Higher-level utilities: iterators, async, option, result
+  </Card>
+</CardGroup>

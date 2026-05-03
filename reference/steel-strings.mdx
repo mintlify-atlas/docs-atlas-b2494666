@@ -1,0 +1,116 @@
+---
+title: "steel/strings — String and character reference"
+description: "Reference for Steel's steel/strings module: string creation, manipulation, search, conversion, and character operations. Strings are immutable UTF-8."
+---
+
+Strings in Steel are immutable, heap-allocated UTF-8 byte sequences backed by reference-counted Rust `String` values. All string operations return new strings rather than mutating in place. The `steel/strings` module is part of the default prelude via `steel/base`.
+
+## String construction
+
+```scheme
+> "hello world"              ;; string literal
+> (string #\h #\i)          ;; => "hi"
+> (make-string 3 #\x)       ;; => "xxx"
+> (string-append "foo" "bar")  ;; => "foobar"
+> (string-copy "hello")     ;; => "hello"
+```
+
+## Length and access
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `string-length` | `(string-length s) -> integer?` | Number of characters |
+| `string-ref` | `(string-ref s i) -> char?` | Character at index |
+| `substring` | `(substring s start end) -> string?` | Slice `[start, end)` |
+
+```scheme
+> (string-length "hello")   ;; => 5
+> (string-ref "hello" 1)    ;; => #\e
+> (substring "hello" 1 3)   ;; => "el"
+```
+
+## Predicates
+
+| Function | Description |
+|----------|-------------|
+| `string?` | Is a string? |
+| `string=?` | Equal (case-sensitive) |
+| `string<?` | Lexicographically less than |
+| `string>?` | Lexicographically greater than |
+| `string<=?` | Less than or equal |
+| `string>=?` | Greater than or equal |
+| `string-ci=?` | Case-insensitive equal |
+| `string-contains` | `(string-contains s sub)` — sub is a substring? |
+| `string-starts-with?` | Prefix check |
+| `string-ends-with?` | Suffix check |
+
+```scheme
+> (string=? "abc" "abc")     ;; => #t
+> (string<? "abc" "abd")     ;; => #t
+> (string-contains "hello world" "world")  ;; => #t
+> (string-starts-with? "hello" "hel")      ;; => #t
+```
+
+## Transformation
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `string-upcase` | `(string-upcase s) -> string?` | Uppercase |
+| `string-downcase` | `(string-downcase s) -> string?` | Lowercase |
+| `string-trim` | `(string-trim s) -> string?` | Trim whitespace |
+| `string-trim-start` | `(string-trim-start s) -> string?` | Trim leading |
+| `string-trim-end` | `(string-trim-end s) -> string?` | Trim trailing |
+| `string-replace` | `(string-replace s from to) -> string?` | Replace all occurrences |
+| `string-split` | `(string-split s delim) -> list?` | Split on delimiter |
+| `string-join` | `(string-join lst sep) -> string?` | Join list with separator |
+
+```scheme
+> (string-upcase "hello")       ;; => "HELLO"
+> (string-trim "  hi  ")        ;; => "hi"
+> (string-replace "foo foo" "foo" "bar")  ;; => "bar bar"
+> (string-split "a,b,c" ",")    ;; => '("a" "b" "c")
+> (string-join '("a" "b" "c") "-")  ;; => "a-b-c"
+```
+
+## Conversion
+
+| Function | Description |
+|----------|-------------|
+| `number->string` | Number to decimal string |
+| `string->number` | Parse string as number (returns `#f` on failure) |
+| `string->symbol` | Intern string as symbol |
+| `symbol->string` | Symbol name as string |
+| `string->list` | String to list of chars |
+| `list->string` | List of chars to string |
+| `string->bytes` | String to byte vector |
+| `bytes->string` | Byte vector to string |
+
+```scheme
+> (number->string 42)        ;; => "42"
+> (number->string 255 16)    ;; => "ff"  (base 16)
+> (string->number "3.14")    ;; => 3.14
+> (string->number "0xff" 16) ;; => 255
+> (string->number "nope")    ;; => #f
+```
+
+## Character operations
+
+| Function | Description |
+|----------|-------------|
+| `char->integer` | Unicode codepoint of a character |
+| `integer->char` | Character from codepoint |
+| `char-alphabetic?` | Alphabetic? |
+| `char-numeric?` | Digit? |
+| `char-whitespace?` | Whitespace? |
+| `char-upper-case?` | Uppercase letter? |
+| `char-lower-case?` | Lowercase letter? |
+| `char-upcase` | Uppercase version |
+| `char-downcase` | Lowercase version |
+
+```scheme
+> (char->integer #\a)    ;; => 97
+> (char->integer #\λ)    ;; => 955
+> (integer->char 65)     ;; => #\A
+> (char-alphabetic? #\a) ;; => #t
+> (char-numeric? #\5)    ;; => #t
+```

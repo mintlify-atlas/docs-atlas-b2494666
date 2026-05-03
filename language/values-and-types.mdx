@@ -1,0 +1,381 @@
+---
+title: "Steel Value Types: Numbers, Strings, Booleans, and More"
+description: "Every value type in Steel: numbers, strings, booleans, characters, symbols, pairs, lists, vectors, hash maps, hash sets, procedures, and custom Rust types."
+---
+
+Steel is an expression-based language where every construct returns a value. Understanding Steel's type system is essential for writing correct programs — each type has its own literal syntax, a corresponding predicate function, and specific operations that apply to it. Almost all built-in data structures are immutable by default, including lists, vectors, hashmaps, and hashsets.
+
+<CardGroup cols={2}>
+  <Card title="Scalar types" icon="circle-dot">
+    Numbers (integers, floats, rationals, big integers), booleans, characters, symbols, and void.
+  </Card>
+  <Card title="Collection types" icon="layer-group">
+    Pairs, lists (VList), vectors (RRB trees), hash maps (HAMT), hash sets, and byte vectors.
+  </Card>
+  <Card title="Procedures" icon="code">
+    Functions are first-class values that can be passed, returned, and stored like any other data.
+  </Card>
+  <Card title="Custom Rust types" icon="cube">
+    Native Rust structs can be registered as opaque values, and Steel structs are defined with the `struct` macro.
+  </Card>
+</CardGroup>
+
+## Numbers
+
+Steel supports a full numeric tower, meaning it handles multiple numeric representations and converts between them transparently:
+
+```scheme
+1              ;; integer (isize)
+3.14           ;; floating point (f64)
+1/2            ;; 32-bit rational
+6.02e+23       ;; scientific notation (f64)
+1+2i           ;; complex number
+9999999999999999999999  ;; big integer (heap-allocated)
+```
+
+Numbers in different representations can be mixed in arithmetic. Unexpected behavior in numeric operations is considered a bug and should be reported.
+
+<CodeGroup>
+
+```scheme Integer literals
+#x0f    ;; hexadecimal => 15
+#o0777  ;; octal => 511
+#b0110  ;; binary => 6
+```
+
+```scheme Predicates
+(number? 42)    ;; => #true
+(integer? 42)   ;; => #true
+(float? 3.14)   ;; => #true
+(zero? 0)       ;; => #true
+(positive? 1)   ;; => #true
+(negative? -1)  ;; => #true
+```
+
+</CodeGroup>
+
+## Strings
+
+Strings are written between double quotes. Backslash sequences work as expected, and Unicode is fully supported:
+
+```scheme
+"Hello world!"
+"hello \"world\" foobar"  ;; escaped double quotes
+"😂😂💯"                 ;; Unicode is supported
+```
+
+A here-string form is available for multi-line strings with embedded quotes. The delimiter after `#<<` ends the string:
+
+```scheme
+#<<EOF
+This is a string where I can use "" and ''
+EOF
+```
+
+<Accordion title="Common string predicates and operations">
+
+```scheme
+(string? "hello")            ;; => #true
+(string-length "abc")        ;; => 3
+(string-append "foo" "bar")  ;; => "foobar"
+(substring "abcdef" 1 4)     ;; => "bcd"
+(string-ref "abc" 0)         ;; => #\a
+(string->number "100")       ;; => 100
+(number->string 255 16)      ;; => "ff"
+```
+
+</Accordion>
+
+## Booleans
+
+`#true` and `#false` are the boolean literals; `#t` and `#f` are accepted as shorthand:
+
+```scheme
+#true   ;; also written #t
+#false  ;; also written #f
+```
+
+All values in Steel except `#false` are truthy. This means `0`, empty lists, and empty strings all evaluate as true in conditionals:
+
+```scheme
+(if 10
+    "found true"
+    "found false")   ;; => "found true", because 10 is truthy
+
+(if #f "found true" "found false")  ;; => "found false"
+```
+
+```scheme
+(boolean? #t)   ;; => #true
+(boolean? 0)    ;; => #false  — integers are not booleans
+(not #f)        ;; => #true
+(not 3)         ;; => #false
+```
+
+<Note>
+All values except `#false` are truthy in Steel. Unlike some languages, `0` and `""` are not falsy.
+</Note>
+
+## Characters
+
+Characters use the `#\` prefix instead of single quotes:
+
+```scheme
+#\a        ;; lowercase letter a
+#\b        ;; lowercase letter b
+#\newline  ;; the newline character (\n)
+#\NEWLINE  ;; same as #\newline
+#\space    ;; the space character
+```
+
+```scheme
+(char? #\a)          ;; => #true
+(char=? #\a #\a)     ;; => #true
+(char<? #\a #\b)     ;; => #true
+(char->integer #\a)  ;; => 97
+(integer->char 97)   ;; => #\a
+```
+
+## Symbols
+
+A symbol is a quoted identifier — an interned value that evaluates to itself:
+
+```scheme
+'symbol       ;; Symbol
+'flying-fish  ;; => flying-fish
+'Martin       ;; Symbols can have mixed case
+```
+
+Symbols are interned, which means two symbols with the same name are the same object:
+
+```scheme
+(eq? 'a 'a)           ;; => #true
+(symbol? 'foo)         ;; => #true
+(symbol? "bar")        ;; => #false
+(symbol->string 'abc)  ;; => "abc"
+(string->symbol "xyz") ;; => 'xyz
+```
+
+## Void
+
+Functions that produce side effects return `#<void>`. This value is not printed at the REPL. You can return it explicitly:
+
+```scheme
+(void)  ;; => #<void>
+```
+
+<Tip>
+`define` expressions implicitly return `#<void>`. If you see nothing printed after a `define` at the REPL, that is expected behavior.
+</Tip>
+
+## Pairs
+
+A pair (cons cell) is the fundamental building block of linked lists. You create one with `cons` and access its parts with `car` and `cdr`:
+
+```scheme
+(cons 10 20)          ;; => '(10 . 20)
+(car (cons 10 20))    ;; => 10
+(cdr (cons 10 20))    ;; => 20
+```
+
+Consing onto the empty list produces a proper list:
+
+```scheme
+(cons 1 (list))       ;; => '(1)
+```
+
+If the second element is not the empty list, you get an improper list:
+
+```scheme
+(cons 1 (cons 2 3))   ;; => (1 2 . 3)
+```
+
+```scheme
+(pair? '(a . b))      ;; => #true
+(pair? '(a b c))      ;; => #true
+(pair? '())           ;; => #false
+```
+
+## Lists
+
+Lists are the default sequence type in Steel. They are implemented as VLists — exponentially growing chains of linked vectors — which makes them efficient for functional operations:
+
+```scheme
+(list 1 2 3 4 5)
+(list)
+(list "hello" "world")
+(list "composite" 'data 100)
+(list (list "nested" "list"))
+```
+
+The quoted list syntax `'(...)` constructs a list without evaluating the contents:
+
+```scheme
+(list 10 20 30)        ;; => '(10 20 30)    — expressions evaluated
+(list (+ 1 2) (+ 3 4)) ;; => '(3 7)         — arithmetic performed
+'((+ 1 2) (+ 3 4))     ;; => '((+ 1 2) (+ 3 4))  — not evaluated
+```
+
+```scheme
+(car (list 10 20 30))  ;; => 10
+(cdr (list 10 20 30))  ;; => '(20 30)
+
+(list? '(a b c))       ;; => #true
+(list? '())            ;; => #true
+(list? '(a . b))       ;; => #false  — improper list
+(null? '())            ;; => #true
+(length '(a b c))      ;; => 3
+```
+
+## Vectors
+
+Steel has two kinds of vectors: immutable and mutable.
+
+<CodeGroup>
+
+```scheme Immutable vectors
+;; Immutable vectors use RRB trees for efficient functional updates
+(immutable-vector 10 20 30) ;; => '#(10 20 30)
+
+;; Quoted vector literal syntax
+'#(1 2 3)
+#(a b c)
+```
+
+```scheme Mutable vectors
+;; Mutable vectors support in-place modification
+(vector 10 20 30)
+
+(let ([vec (vector 0 '(2 2 2 2) "Anna")])
+  (vector-set! vec 1 '("Sue" "Sue"))
+  vec)
+;; => #(0 ("Sue" "Sue") "Anna")
+```
+
+</CodeGroup>
+
+```scheme
+(vector? #(1 2 3))              ;; => #true
+(vector-length #(a b c))        ;; => 3
+(vector-ref '#(1 1 2 3 5 8) 5)  ;; => 8
+(vector->list '#(dah dah didah)) ;; => '(dah dah didah)
+(list->vector '(dididit dah))    ;; => #(dididit dah)
+```
+
+## Hash maps
+
+Hash maps use hash array mapped tries (HAMTs), providing efficient functional updates. Key-value pairs are passed alternately to `hash`:
+
+```scheme
+(hash 'a 10 'b 20)  ;; => '#hash((b . 20) (a . 10))
+```
+
+```scheme
+(hash? (hash 'a 1))             ;; => #true
+(hash-insert (hash) 'x 99)      ;; returns a new hash with 'x => 99
+(hash-ref (hash 'a 10) 'a)      ;; => 10
+(hash-contains? (hash 'a 1) 'a) ;; => #true
+(hash-keys->list (hash 'a 1 'b 2))   ;; => '(a b)
+(hash-values->list (hash 'a 1 'b 2)) ;; => '(1 2)
+```
+
+## Hash sets
+
+Hash sets are built on top of hash maps and also support functional updates:
+
+```scheme
+(hashset 10 20 30 30 40)  ;; => (set 40 30 10 20) — deduplicates
+```
+
+```scheme
+(set? (hashset 1 2 3))                  ;; => #true
+(hashset-contains? (hashset 1 2 3) 2)   ;; => #true
+(hashset-insert (hashset 1 2) 3)         ;; returns new set with 3
+(hashset-length (hashset 10 20 30))      ;; => 3
+```
+
+## Procedures
+
+Procedures (functions) are first-class values in Steel. They are created with `lambda` and can be passed, returned, and stored like any other value:
+
+```scheme
+(lambda (x) (* x x))             ;; anonymous function
+(define square (lambda (x) (* x x)))
+(procedure? square)               ;; => #true
+(procedure? 'square)              ;; => #false
+```
+
+See [Functions and definitions](/language/functions-and-definitions) for full coverage of how to define and call procedures.
+
+## Byte vectors
+
+Byte vectors hold sequences of `u8` values. They are written with the `#u8` prefix:
+
+```scheme
+#u8(1 2 3 4 5)
+```
+
+```scheme
+(bytes? #u8(1 2 3))        ;; => #true
+(bytes-length #u8(1 2 3))  ;; => 3
+(bytes-ref #u8(1 2 3) 0)   ;; => 1
+```
+
+## Custom types from Rust
+
+When Steel is embedded in a Rust application, native Rust structs can be registered with the interpreter and used as opaque values. You can also define struct types within Steel using the `struct` macro:
+
+<Steps>
+  <Step title="Define a struct">
+    Use the `struct` macro with field names and optional flags:
+
+    ```scheme
+    (struct Applesauce (foo bar baz) #:transparent)
+    ;; Creates: Applesauce constructor, Applesauce? predicate,
+    ;;          Applesauce-foo, Applesauce-bar, Applesauce-baz accessors
+    ```
+  </Step>
+  <Step title="Construct instances">
+    Call the generated constructor with field values:
+
+    ```scheme
+    (struct Point (x y) #:transparent)
+    (define p (Point 3 4))
+    ```
+  </Step>
+  <Step title="Use predicates and accessors">
+    The struct macro generates a predicate and one accessor per field:
+
+    ```scheme
+    (Point? p)   ;; => #true
+    (Point-x p)  ;; => 3
+    (Point-y p)  ;; => 4
+    ```
+  </Step>
+</Steps>
+
+<Warning>
+By default, structs are immutable and opaque. Pass `#:mutable` to generate setter functions, and `#:transparent` to print field values in the REPL output. Without `#:transparent`, instances display as an opaque `#<Point>`.
+</Warning>
+
+## Type predicate summary
+
+Every type has a predicate function you can use for runtime type checking:
+
+| Type | Predicate |
+|---|---|
+| Number | `number?` |
+| Integer | `integer?` |
+| Float | `float?` |
+| String | `string?` |
+| Boolean | `boolean?` |
+| Character | `char?` |
+| Symbol | `symbol?` |
+| Pair | `pair?` |
+| List | `list?` |
+| Null | `null?` |
+| Vector | `vector?` |
+| Hash map | `hash?` |
+| Hash set | `set?` |
+| Procedure | `procedure?` |
+| Bytes | `bytes?` |

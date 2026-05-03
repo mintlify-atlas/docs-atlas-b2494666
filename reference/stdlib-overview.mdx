@@ -1,0 +1,64 @@
+---
+title: "Steel Standard Library Overview"
+description: "Overview of Steel's standard library modules written in Scheme: iterators, async utilities, Option and Result types, and more. Load with require."
+---
+
+Steel's standard library (stdlib) is written in Steel itself and lives in the `cogs/` directory. Unlike built-in modules (which are backed by Rust and loaded with `require-builtin`), stdlib modules are loaded with the regular `require` form. They provide higher-level abstractions on top of the built-in primitives.
+
+## Loading stdlib modules
+
+```scheme
+;; Load from the standard library path ($STEEL_HOME/cogs or cogs/ in the repo)
+(require "steel/option")
+(require "steel/result")
+(require "steel/iterators")
+(require "steel/async")
+```
+
+<Note>
+After running `cargo xtask install`, stdlib modules are installed to `$STEEL_HOME/cogs/` and are available by name. During development with `cargo run`, they are resolved from the `cogs/` directory in the repo.
+</Note>
+
+## Available modules
+
+<CardGroup cols={2}>
+  <Card title="steel/option" icon="circle-question" href="/reference/steel-option">
+    Optional values with `Some`, `None`, `unwrap`, and `unwrap-or-else`
+  </Card>
+  <Card title="steel/result" icon="circle-check" href="/reference/steel-result">
+    Result types with `Ok`, `Err`, `unwrap-ok`, and `ok-and-then`
+  </Card>
+  <Card title="steel/iterators" icon="arrows-spin" href="/reference/steel-iterators">
+    Generic iterator protocol with `into-iter`, `iter-next`, `iter-for-each`
+  </Card>
+  <Card title="steel/async" icon="bolt" href="/reference/steel-async">
+    Async executor registration and `await` for futures
+  </Card>
+</CardGroup>
+
+## Additional cogs
+
+The `cogs/` directory includes many more community modules:
+
+| Module | Description |
+|--------|-------------|
+| `cogs/sorting/` | Sorting algorithms |
+| `cogs/match/` | Pattern matching macros |
+| `cogs/structs/` | Struct utilities |
+| `cogs/threads/` | Thread helpers |
+| `cogs/srfi/` | SRFI implementations |
+| `cogs/logging/` | Logging utilities |
+| `cogs/collections/` | Mutable hash maps, doubly-linked lists, iterators |
+| `cogs/transducers/` | Transducer utilities |
+| `cogs/fs/` | High-level filesystem helpers |
+| `cogs/time/` | Time utilities |
+
+## Installing packages
+
+Steel has a package manager called `forge`. To install a package:
+
+```bash
+forge install <package-name>
+```
+
+Installed packages are placed in `$STEEL_HOME/cogs/` and can be required by name.

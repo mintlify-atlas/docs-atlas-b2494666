@@ -1,81 +1,218 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
-icon: 'rocket'
+title: "Quickstart: Embed Steel in a Rust Project"
+description: "Add steel-core to Cargo.toml, run Scheme expressions from Rust, register native functions, and build a BuiltInModule in under ten minutes."
 ---
 
-## Get started in three steps
+This quickstart walks you through embedding Steel in a Rust project. By the end you will have a working `Engine`, be running Scheme expressions from Rust, and have a native Rust function callable from Steel.
 
-Get your documentation site running locally and make your first customization.
+<Note>
+  Steel is distributed from the Git repository. Crates.io packages exist but may lag behind. Use the Git dependency shown below for the latest version.
+</Note>
 
-### Step 1: Set up your local environment
+## Embedding Steel in Rust
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+<Steps>
+  <Step title="Add steel-core to Cargo.toml">
+    Add `steel-core` as a Git dependency in your project's `Cargo.toml`:
 
-### Step 2: Deploy your changes
+    ```toml Cargo.toml
+    [dependencies]
+    steel-core = { git = "https://github.com/mattwparas/steel.git", branch = "master" }
+    ```
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    If you want the `steel-derive` macros for embedding Rust structs, add that too:
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    ```toml Cargo.toml
+    [dependencies]
+    steel-core  = { git = "https://github.com/mattwparas/steel.git", branch = "master" }
+    steel-derive = { git = "https://github.com/mattwparas/steel.git", branch = "master" }
+    ```
+  </Step>
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+  <Step title="Create an Engine and run a Scheme expression">
+    The `Engine` is Steel's virtual machine. Create one, call `run`, and inspect the returned `SteelVal` values.
 
-### Step 3: Go live
+    ```rust main.rs
+    use steel::steel_vm::engine::Engine;
+    use steel::SteelVal;
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    fn main() {
+        let mut steel_engine = Engine::new();
+
+        let answer = steel_engine.run(
+            "(+ 1 2 3 4)
+             (+ 5 6 7 8)",
+        );
+
+        assert_eq!(answer, Ok(vec![SteelVal::IntV(10), SteelVal::IntV(26)]));
+    }
+    ```
+
+    `Engine::run` accepts a string of one or more Scheme expressions and returns `Result<Vec<SteelVal>>`. Each top-level expression produces one value in the output vector. If any expression raises an error, `Err(SteelErr)` is returned.
+
+    ```rust
+    let mut steel_engine = Engine::new();
+    assert_eq!(steel_engine.run("(+ 1 1)"), Ok(vec![SteelVal::IntV(2)]));
+    assert!(steel_engine.run("(+ 1 undefined-identifier)").is_err());
+    ```
+
+    <Note>
+      `Engine` is not `Send` or `Sync`. It is bound to the thread it is created on and cannot be shared across threads.
+    </Note>
+  </Step>
+
+  <Step title="Register a Rust function and call it from Scheme">
+    Use the `RegisterFn` trait to expose a Rust function to Steel. Any function whose parameters implement `FromSteelVal` and whose return type implements `IntoSteelVal` can be registered.
+
+    ```rust main.rs
+    use steel::steel_vm::engine::Engine;
+    use steel::steel_vm::register_fn::RegisterFn;
+
+    fn external_function(arg1: usize, arg2: usize) -> usize {
+        arg1 + arg2
+    }
+
+    fn option_function(arg1: Option<String>) -> Option<String> {
+        arg1
+    }
+
+    fn result_function(arg1: Option<String>) -> Result<String, String> {
+        if let Some(inner) = arg1 {
+            Ok(inner)
+        } else {
+            Err("Got a none".to_string())
+        }
+    }
+
+    fn main() {
+        let mut vm = Engine::new();
+
+        // Any function accepting FromSteelVal params and returning IntoSteelVal
+        vm.register_fn("external-function", external_function);
+
+        // Option<T> is supported: Some(T) -> T, None -> #false
+        vm.register_fn("option-function", option_function);
+
+        // Result<T, E>: Ok(T) -> T, Err(E) -> raises a Steel error
+        vm.register_fn("result-function", result_function);
+
+        vm.run(
+            r#"
+            (define foo (external-function 10 25))
+            (define bar (option-function "applesauce"))
+            (define baz (result-function "bananas"))
+        "#,
+        )
+        .unwrap();
+
+        let foo = vm.extract::<usize>("foo").unwrap();
+        assert_eq!(35, foo);
+
+        let bar: String = vm.extract("bar").unwrap();
+        assert_eq!("applesauce".to_string(), bar);
+
+        let baz: String = vm.extract("baz").unwrap();
+        assert_eq!("bananas".to_string(), baz);
+    }
+    ```
+
+    `vm.extract::<T>("name")` pulls a named binding back out of the engine into Rust. The type must implement `FromSteelVal`.
+
+    The type conversions Steel applies automatically are:
+
+    | Rust type | Steel value |
+    |---|---|
+    | `Vec<T>` | Steel list |
+    | `HashMap<K, V>` | Steel hashmap |
+    | `HashSet<T>` | Steel hashset |
+    | `Ok(T)` | `T` |
+    | `Err(E)` | raises `(error E)` |
+    | `Some(T)` | `T` |
+    | `None` | `#false` |
+  </Step>
+
+  <Step title="Register a BuiltInModule">
+    Organize related functions into a named module using `BuiltInModule`. This lets Steel code `require-builtin` your module by name.
+
+    ```rust main.rs
+    use steel::steel_vm::engine::Engine;
+    use steel::steel_vm::register_fn::RegisterFn;
+    use steel::steel_vm::builtin::BuiltInModule;
+
+    fn main() {
+        let mut vm = Engine::new();
+        let mut module = BuiltInModule::new("foo/bar");
+
+        module.register_fn("baz", || println!("baz"));
+
+        vm.register_module(module);
+
+        vm.run(r#"
+            (require-builtin foo/bar)
+            (baz)
+        "#).unwrap();
+    }
+    ```
+
+    To import a module with a prefix so all names are namespaced:
+
+    ```scheme
+    (require-builtin foo/bar as quux.)
+
+    (quux.baz) ;; Prints "baz"
+    ```
+
+    You can also bundle Steel source code directly as a requireable module from Rust:
+
+    ```rust
+    vm.register_steel_module(
+        "foo/bar.scm".to_string(),
+        r#"
+    (provide baz)
+
+    (define (baz) (displayln "baz"))
+        "#.to_string(),
+    );
+    ```
+
+    ```scheme
+    (require "foo/bar.scm")
+
+    (baz) ;; Prints "baz"
+    ```
+  </Step>
+</Steps>
+
+## Running the standalone REPL
+
+If you have cloned the Steel repository, you can launch the interactive REPL directly with Cargo — no install step required:
+
+```bash
+cargo run
+```
+
+This starts the Steel REPL. You can evaluate expressions interactively and exit with `ctrl+c`, `ctrl+d`, or `(quit)`.
+
+## Running a Steel script
+
+Once the `steel` binary is installed, pass a file path as the first argument:
+
+```scheme hello-world.scm
+(displayln "Hello world!")
+```
+
+```bash
+steel hello-world.scm
+Hello world!
+```
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Installation" icon="download" href="/installation">
+    Install the full Steel toolchain: CLI binary, forge package manager, language server, and standard library.
+  </Card>
+  <Card title="Embedding in Rust" icon="code" href="/embedding/overview">
+    Deep dive into the Engine API, registering structs, and the dylib FFI layer.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

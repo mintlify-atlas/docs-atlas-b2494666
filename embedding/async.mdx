@@ -1,0 +1,174 @@
+---
+title: "Async Rust functions in Steel: Tokio integration"
+description: "Register async Rust functions with Steel, drive futures using a shared Tokio runtime, and combine multiple futures from Scheme code."
+---
+
+Steel does not expose an async `run` method on `Engine`. The engine is fundamentally synchronous — it executes bytecode on the calling thread and does not integrate with any particular async executor. You can, however, register async Rust functions. When called from Scheme they return a `FutureV` — a pending value — that you can drive to completion by registering an `await` helper that blocks on the future using a Tokio runtime.
+
+## Setting up
+
+<Steps>
+  <Step title="Write an async Rust function">
+
+Any `async fn` that returns a type implementing `IntoSteelVal` can be registered:
+
+```rust
+use std::time::Duration;
+
+pub async fn test() -> usize {
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    10
+}
+```
+
+  </Step>
+  <Step title="Create a shared Tokio runtime">
+
+Wrap the runtime in an `Arc` so it can be moved into closures registered on the module:
+
+```rust
+use std::sync::Arc;
+
+let main_runtime = Arc::new(
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap(),
+);
+```
+
+  </Step>
+  <Step title="Register the async function and an await helper">
+
+Register the async function as you would any other. Also register an `await` function that accepts a `SteelVal::FutureV` and blocks on it using the runtime:
+
+```rust
+use steel::{
+    rvals::SteelVal,
+    steel_vm::{builtin::BuiltInModule, register_fn::RegisterFn},
+};
+
+let mut module = BuiltInModule::new("my/async/functions");
+
+let runtime = main_runtime.clone();
+
+module
+    .register_fn("call-test", test)
+    .register_fn("await", move |value: SteelVal| {
+        if let SteelVal::FutureV(f) = value {
+            let shared = f.unwrap().into_shared();
+            runtime.block_on(shared)
+        } else {
+            Ok(value)
+        }
+    });
+```
+
+When `call-test` is called from Scheme it returns a `FutureV` immediately. Passing that future to `await` blocks the calling thread until the async work completes and returns the resolved value.
+
+  </Step>
+  <Step title="Register the module and start the engine">
+
+```rust
+use steel::steel_vm::engine::Engine;
+
+let mut engine = Engine::new();
+engine.register_module(module);
+```
+
+  </Step>
+  <Step title="Run the engine">
+
+Because `Engine` is not `Send`, you cannot move it into a Tokio task. Use `std::thread::spawn` to run it on a dedicated OS thread, then drive that thread to completion from the Tokio runtime:
+
+```rust
+main_runtime
+    .block_on(async {
+        std::thread::spawn(|| steel_repl::run_repl(engine))
+            .join()
+            .unwrap()
+    })
+    .unwrap();
+```
+
+  </Step>
+</Steps>
+
+## Complete example
+
+```rust
+use std::{sync::Arc, time::Duration};
+
+use steel::{
+    rvals::SteelVal,
+    steel_vm::{builtin::BuiltInModule, register_fn::RegisterFn},
+};
+
+pub async fn test() -> usize {
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    10
+}
+
+fn main() {
+    let main_runtime = Arc::new(
+        tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap(),
+    );
+
+    let mut module = BuiltInModule::new("my/async/functions");
+
+    let runtime = main_runtime.clone();
+
+    module
+        .register_fn("call-test", test)
+        .register_fn("await", move |value: SteelVal| {
+            if let SteelVal::FutureV(f) = value {
+                let shared = f.unwrap().into_shared();
+                runtime.block_on(shared)
+            } else {
+                Ok(value)
+            }
+        });
+
+    let mut engine = steel::steel_vm::engine::Engine::new();
+
+    engine.register_module(module);
+
+    main_runtime
+        .block_on(async {
+            std::thread::spawn(|| steel_repl::run_repl(engine))
+                .join()
+                .unwrap()
+        })
+        .unwrap()
+}
+```
+
+## Using async functions from Scheme
+
+With the module registered and the engine running, you can call the async function, collect multiple futures, and resolve them concurrently using Steel's built-in `futures-join-all`:
+
+```scheme
+(require-builtin my/async/functions)
+
+(define res1 (call-test))
+(define res2 (call-test))
+
+; futures-join-all takes any number of futures and joins them
+(define combined (futures-join-all res1 res2))
+
+(await combined)
+; => '#(10 10)
+```
+
+`futures-join-all` is provided by Steel's standard library. It accepts multiple `FutureV` values and returns a new future that resolves to a vector of results. Passing the combined future to `await` blocks until all constituent futures complete.
+
+<Note>
+  Both `call-test` invocations above start immediately when the binding is evaluated — not when `await` is called. By the time `await combined` runs, both async tasks are already in flight.
+</Note>
+
+<Tip>
+  The `await` helper shown here uses `runtime.block_on`, which blocks the OS thread for the duration of the future. For a highly concurrent setup you could instead spawn the future on the Tokio executor and poll it non-blockingly, but that requires more coordination between the Steel thread and the async runtime.
+</Tip>

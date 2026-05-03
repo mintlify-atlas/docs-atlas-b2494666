@@ -1,0 +1,232 @@
+---
+title: "Modules: provide, require, contracts, and built-in libraries"
+description: "How to organize Steel code across files using provide, require, contract/out, only-in, prefix-in, require-builtin, and native dylib modules."
+---
+
+Steel's module system lets you split code across multiple files, control what each file exposes, attach contracts to exported values, and load built-in Rust modules. The design is inspired by Racket: files `provide` values and other files `require` them. Modules are compiled once and shared — if multiple files require the same module, Steel compiles it only once and reuses the result.
+
+<CardGroup cols={2}>
+  <Card title="provide / require" icon="arrow-right-arrow-left">
+    Files declare exported names with `provide`. Other files load them with `require`. Only provided names are accessible to callers.
+  </Card>
+  <Card title="contract/out" icon="file-contract">
+    Attach a contract to an exported name at the module boundary. Inside the module the contract is not enforced; outside it is.
+  </Card>
+  <Card title="only-in / prefix-in" icon="filter">
+    Control which names are imported and how they are named. Avoid collisions when requiring multiple modules.
+  </Card>
+  <Card title="require-builtin / #%require-dylib" icon="puzzle-piece">
+    Load native Rust modules bundled with Steel, or dynamic libraries compiled as Steel FFI extensions.
+  </Card>
+</CardGroup>
+
+## Basic `provide` and `require`
+
+A file lists the names it exposes using `provide`. Any name not listed remains private:
+
+```scheme
+;; provide.scm
+(provide
+    (contract/out even->odd (->/c even? odd?))
+    no-contract
+    flat-value)
+
+(define (even->odd x)
+    (+ x 1))
+
+(define (accept-number x) (+ x 10))  ;; private — not in provide
+
+(define (no-contract) "cool cool cool")
+(define flat-value 15)
+```
+
+Another file loads it with `require`:
+
+```scheme
+;; main.scm
+(require "provide.scm")
+
+(even->odd 10)  ;; => 11
+```
+
+When `require` is used without any modifiers, all provided names are introduced into the top-level scope of the requiring file.
+
+## Contracts on module boundaries
+
+The `contract/out` form in `provide` attaches a contract to a name at the boundary of the module. Inside the providing module the contract is not enforced, but any caller from outside the module will have the contract checked:
+
+```scheme
+(provide
+    (contract/out even->odd (->/c even? odd?)))
+
+(define (even->odd x)
+    (+ x 1))
+
+;; Inside the module: contract not applied.
+;; Outside the module: contract fires if even->odd is called with an odd argument.
+(displayln "Calling even->odd with some bad inputs but its okay")
+(displayln (even->odd 1))  ;; works here, inside the module
+```
+
+<Note>
+The contract is attached at the contract boundary. Inside the `provide` module, you can call `even->odd` with any value. Outside the module the contract will be applied, and passing an odd number will raise a violation.
+</Note>
+
+See [Contracts](/language/contracts) for full documentation on the `->/c` combinator and higher-order contracts.
+
+## `only-in` and `prefix-in` modifiers
+
+You can restrict and rename imported bindings when requiring:
+
+```scheme
+(require (prefix-in export.            ;; prefix all imported names with "export."
+              (only-in "export.scm"    ;; only import the listed names
+                       thing-should-not-escape
+                       Applesauce
+                       bananas
+                       new-identifier
+                       my-fun-contracted-function
+                       contract-out-test)))
+```
+
+After this `require`:
+
+- `export.Applesauce` — the `Applesauce` struct constructor from `export.scm`
+- `export.bananas` — the `bananas` function
+- `export.my-fun-contracted-function` — a contracted function
+- `(export.thing-should-not-escape 10)` — calls the macro with prefix
+
+<CodeGroup>
+
+```scheme only-in
+;; only-in limits which names are brought into scope
+;; Names not listed are excluded even if the module provides them
+(require (only-in "export.scm" bananas new-identifier))
+```
+
+```scheme prefix-in
+;; prefix-in adds a string prefix to every imported name
+;; Avoids collisions when requiring multiple modules with the same exports
+(require (prefix-in math. "math.scm"))
+
+(math.add 1 2)
+(math.subtract 5 3)
+```
+
+</CodeGroup>
+
+## Exporting and importing macros
+
+Macros defined with `define-syntax` are handled like ordinary values in the module system. List the macro name in `provide` to export it:
+
+<CodeGroup>
+
+```scheme provide.scm
+(provide foo-bar)
+
+(define-syntax foo-bar
+  (syntax-rules ()
+    [(foo-bar x) (displayln "Hello world!")]))
+```
+
+```scheme main.scm
+(require "provide.scm")
+
+(foo-bar x)  ;; expands to (displayln "Hello world!")
+```
+
+</CodeGroup>
+
+A macro can expand into private values (those not listed in `provide`) and they remain inaccessible in the requiring module. Macros that expand into other macros from the originating module work correctly — those inner macros are resolved during expansion but are not exposed to the caller.
+
+## `require-builtin` for native Steel modules
+
+Built-in modules implemented in Rust are loaded with `require-builtin`:
+
+```scheme
+(require-builtin steel/process)
+(require-builtin steel/transducers)
+(require-builtin steel/meta)
+(require-builtin "steel/immutable-vectors")
+```
+
+Builtin module names use slash-separated paths and do not need a file extension.
+
+<Tip>
+Use `require-builtin` over manual FFI whenever the functionality you need is already included with Steel. Built-in modules are stable, tested, and zero-overhead compared to dylib loading.
+</Tip>
+
+## `#%require-dylib` for native dynamic libraries
+
+Steel supports loading native code compiled as a dynamic library (`.so`, `.dylib`, or `.dll`) at runtime. This is the FFI path for distributing native extensions that are not bundled with the interpreter:
+
+```scheme
+(#%require-dylib "libmy_extension" (only-in my-function another-function))
+```
+
+<Warning>
+`#%require-dylib` loads compiled native code. The library must expose the expected Steel FFI surface. See the [Embedding: dylib FFI](/embedding/dylib-ffi) page for how to build compatible dylibs from Rust.
+</Warning>
+
+## Module compilation and caching
+
+Steel compiles modules once and shares the result across all files that require them. Given a dependency graph where `A` requires `B` and `C`, and `B` also requires `C`:
+
+- `C` is compiled exactly once.
+- Both `A` and `B` share the same compiled `C`.
+- When `C` changes, it and all dependent files are recompiled automatically.
+
+## Setting up a multi-file project
+
+<Steps>
+  <Step title="Create the provider file">
+    Define your functions and list the names to export in `provide`. Attach contracts using `contract/out` where appropriate:
+
+    ```scheme
+    ;; math.scm
+    (provide
+        (contract/out add-positive (->/c positive? positive? positive?))
+        pi)
+
+    (define (add-positive x y) (+ x y))
+    (define pi 3.14159)
+    ```
+  </Step>
+  <Step title="Require the provider from another file">
+    Use `require` with the file path. All provided names are available immediately:
+
+    ```scheme
+    ;; main.scm
+    (require "math.scm")
+
+    (add-positive 3 4)  ;; => 7
+    pi                  ;; => 3.14159
+    ```
+  </Step>
+  <Step title="Use modifiers for fine-grained control">
+    Use `only-in` to import a subset, or `prefix-in` to namespace imports:
+
+    ```scheme
+    (require (prefix-in math. (only-in "math.scm" add-positive)))
+
+    (math.add-positive 1 2)  ;; => 3
+    ```
+  </Step>
+</Steps>
+
+## Rules and constraints
+
+<AccordionGroup>
+  <Accordion title="Cyclical dependencies are not allowed">
+    If `A` requires `B` and `B` requires `A`, Steel will report an error at load time. Restructure the code to eliminate the cycle.
+  </Accordion>
+  <Accordion title="Only provided names are accessible">
+    Requiring a module does not expose its private definitions. Only names listed in `provide` are available to callers.
+  </Accordion>
+  <Accordion title="Contracts are enforced at the boundary">
+    A `contract/out` contract is attached at the point where the value crosses the module boundary, not inside the providing module. The providing module can use the value freely without triggering the contract.
+  </Accordion>
+  <Accordion title="Modules are compiled once">
+    If `A` requires `B` and `C`, and `B` also requires `C`, `C` will be compiled once and shared between `A` and `B`. Dependent files are recompiled when their dependencies change.
+  </Accordion>
+</AccordionGroup>

@@ -1,0 +1,93 @@
+---
+title: "steel/vectors — Vector operations reference"
+description: "Reference for Steel's vector types: immutable vectors created with vector or immutable-vector, and mutable vectors created with mutable-vector or make-vector."
+---
+
+Steel has two distinct vector types. **Immutable vectors** are reference-counted persistent data structures that support efficient sharing. **Mutable vectors** are heap-allocated arrays managed by the garbage collector and support in-place mutation. Both are accessed with `'#(...)` literal syntax when displaying, but are created and manipulated with different functions.
+
+## Immutable vectors
+
+Immutable vectors are the default. They are reference-counted and share structure when possible.
+
+### Construction
+
+```scheme
+> (vector 1 2 3)            ;; => '#(1 2 3)
+> (immutable-vector 1 2 3)  ;; => '#(1 2 3)
+> #(1 2 3)                  ;; literal syntax
+> (make-vector 3 0)         ;; => '#(0 0 0) — creates mutable!
+```
+
+### Access
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `vector-ref` | `(vector-ref v i) -> any?` | Element at index i |
+| `vector-length` | `(vector-length v) -> integer?` | Number of elements |
+
+```scheme
+> (define v (vector 10 20 30))
+> (vector-ref v 1)      ;; => 20
+> (vector-length v)     ;; => 3
+```
+
+### Transformation
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `vector-push` | `(vector-push v x) -> vector?` | New vector with x appended |
+| `vector-append` | `(vector-append v1 v2) -> vector?` | Concatenate |
+| `vector->list` | `(vector->list v) -> list?` | Convert to list |
+| `list->vector` | `(list->vector lst) -> vector?` | Convert from list |
+
+```scheme
+> (vector-push (vector 1 2) 3)      ;; => '#(1 2 3)
+> (vector-append #(1 2) #(3 4))     ;; => '#(1 2 3 4)
+> (vector->list #(a b c))            ;; => '(a b c)
+```
+
+## Mutable vectors
+
+Mutable vectors support in-place element updates and are managed by the GC.
+
+### Construction
+
+```scheme
+> (mutable-vector 1 2 3)    ;; => '#(1 2 3)
+> (make-vector 3 42)        ;; => '#(42 42 42)
+> (make-vector 3)           ;; => '#(0 0 0)
+```
+
+### Access and mutation
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `mut-vector-ref` | `(mut-vector-ref v i) -> any?` | Read element |
+| `mut-vec-len` | `(mut-vec-len v) -> integer?` | Length |
+| `vector-set!` | `(vector-set! v i val)` | Set element at index i |
+
+```scheme
+> (define v (mutable-vector 10 20 30))
+> (mut-vector-ref v 1)   ;; => 20
+> (vector-set! v 1 99)
+> (mut-vector-ref v 1)   ;; => 99
+> (mut-vec-len v)        ;; => 3
+```
+
+<Warning>
+`vector-set!` mutates the vector in place. Mutable vectors are not thread-safe by default. If you need to share vectors across threads, use Steel's sync primitives or keep data immutable.
+</Warning>
+
+## Predicates
+
+```scheme
+> (vector? #(1 2 3))            ;; => #t
+> (mutable-vector? (mutable-vector 1 2))  ;; => #t
+```
+
+## Conversion
+
+```scheme
+> (list->vector '(1 2 3))    ;; => '#(1 2 3)  (immutable)
+> (vector->list #(1 2 3))    ;; => '(1 2 3)
+```

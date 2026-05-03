@@ -1,0 +1,202 @@
+---
+title: "Registering Rust functions with Steel's Engine"
+description: "Use RegisterFn to expose any Rust function to Steel, with automatic type coercion through IntoSteelVal and FromSteelVal for primitive and complex types."
+---
+
+Steel's `RegisterFn` trait lets you expose any Rust function — free functions, closures, or methods — as a callable Scheme procedure. The trait handles all the type conversion boilerplate: it wraps your function in a `BoxedDynFunction`, registers it in the engine's global environment under the name you provide, and arranges for arguments to be coerced from `SteelVal` to your parameter types and for the return value to be coerced back.
+
+## Basic registration
+
+Import `RegisterFn` alongside `Engine` and call `register_fn` with a Scheme-side name and the Rust function:
+
+```rust
+use steel::steel_vm::engine::Engine;
+use steel::steel_vm::register_fn::RegisterFn;
+
+fn external_function(arg1: usize, arg2: usize) -> usize {
+    arg1 + arg2
+}
+
+fn option_function(arg1: Option<String>) -> Option<String> {
+    arg1
+}
+
+fn result_function(arg1: Option<String>) -> Result<String, String> {
+    if let Some(inner) = arg1 {
+        Ok(inner)
+    } else {
+        Err("Got a none".to_string())
+    }
+}
+
+pub fn main() {
+    let mut vm = Engine::new();
+
+    // Any function whose parameters implement FromSteelVal and
+    // whose return type implements IntoSteelVal can be registered.
+    vm.register_fn("external-function", external_function);
+
+    // Functions accepting or returning Option<T> and Result<T,E> work too.
+    vm.register_fn("option-function", option_function);
+
+    // A Result Err is converted to a Steel runtime error and bubbles up.
+    vm.register_fn("result-function", result_function);
+}
+```
+
+`register_fn` returns `&mut Self`, so you can chain registrations:
+
+```rust
+vm.register_fn("method-by-value", ExternalStruct::method_by_value)
+  .register_fn("set-foo", ExternalStruct::set_foo);
+```
+
+## Calling registered functions from Scheme
+
+Once registered, the functions are available as ordinary Scheme procedures:
+
+```rust
+vm.run(r#"
+    (define foo (external-function 10 25))
+    (define bar (option-function "applesauce"))
+    (define baz (result-function "bananas"))
+"#).unwrap();
+
+let foo = vm.extract::<usize>("foo").unwrap();
+assert_eq!(35, foo);
+
+let bar: String = vm.extract("bar").unwrap();
+assert_eq!("applesauce", bar);
+
+let baz: String = vm.extract("baz").unwrap();
+assert_eq!("bananas", baz);
+```
+
+## IntoSteelVal conversions
+
+Types returned from registered functions are converted to `SteelVal` via `IntoSteelVal`. The following special-case conversions apply:
+
+| Rust type | Steel value |
+|---|---|
+| `Vec<T>` | proper list |
+| `HashMap<K, V>` | Steel hashmap |
+| `HashSet<T>` | Steel hashset |
+| `Ok(T)` | `T` (unwrapped) |
+| `Err(E)` | raises a runtime error |
+| `Some(T)` | `T` (unwrapped) |
+| `None` | `#false` |
+
+## FromSteelVal conversions
+
+Types used as function parameters are coerced from `SteelVal` via `FromSteelVal`. If the incoming `SteelVal` cannot be coerced to the expected Rust type, a runtime error is raised before the function body executes.
+
+## Embedding structs
+
+To pass custom Rust structs across the boundary, derive `Steel` (from the `steel-derive` crate) along with `Clone` and `Debug`:
+
+```rust
+use steel::steel_vm::engine::Engine;
+use steel::steel_vm::register_fn::RegisterFn;
+use steel_derive::Steel;
+
+#[derive(Clone, Debug, Steel, PartialEq)]
+pub struct ExternalStruct {
+    foo: usize,
+    bar: String,
+    baz: f64,
+}
+
+impl ExternalStruct {
+    pub fn new(foo: usize, bar: String, baz: f64) -> Self {
+        ExternalStruct { foo, bar, baz }
+    }
+
+    // Methods that take self must take by value
+    pub fn method_by_value(self) -> usize {
+        self.foo
+    }
+
+    // Setters return a new instance (functional update pattern)
+    pub fn set_foo(mut self, foo: usize) -> Self {
+        self.foo = foo;
+        self
+    }
+}
+
+pub fn main() {
+    let mut vm = Engine::new();
+
+    // register_type gives Steel a predicate for this type
+    vm.register_type::<ExternalStruct>("ExternalStruct?");
+
+    // The constructor is registered like any other function
+    vm.register_fn("ExternalStruct", ExternalStruct::new);
+
+    vm.register_fn("method-by-value", ExternalStruct::method_by_value)
+      .register_fn("set-foo", ExternalStruct::set_foo);
+
+    let external_struct = ExternalStruct::new(1, "foo".to_string(), 12.4);
+    vm.register_external_value("external-struct", external_struct).unwrap();
+
+    vm.run(r#"
+        (define new-external-struct (set-foo external-struct 100))
+        (define get-output (method-by-value external-struct))
+        (define second-new-external-struct (ExternalStruct 50 "bananas" 72.6))
+    "#).unwrap();
+
+    let new_external_struct = vm.extract::<ExternalStruct>("new-external-struct").unwrap();
+    assert_eq!(ExternalStruct::new(100, "foo".to_string(), 12.4), new_external_struct);
+
+    let get_output: usize = vm.extract("get-output").unwrap();
+    assert_eq!(1, get_output);
+}
+```
+
+<Note>
+  Methods that take `&self` or `&mut self` cannot be registered directly. Convert them to take `self` by value, or use a free function that accepts the struct.
+</Note>
+
+## Functions with Option and Result parameters
+
+Registered functions can accept `Option<T>` and `Result<T, E>` parameters. Steel passes `#false` as the `None` case for `Option<T>`. Functions returning `Result<T, E>` propagate the `Err` variant as a Steel runtime error:
+
+```rust
+fn option_function(arg1: Option<String>) -> Option<String> {
+    arg1
+}
+
+fn result_function(arg1: Option<String>) -> Result<String, String> {
+    if let Some(inner) = arg1 {
+        Ok(inner)
+    } else {
+        Err("Got a none".to_string())
+    }
+}
+```
+
+```scheme
+(option-function "hello")  ; => "hello"
+(option-function #false)   ; => #false
+
+(result-function "hello")  ; => "hello"
+(result-function #false)   ; raises error: "Got a none"
+```
+
+## The steel_quote! macro
+
+`steel_quote!` (from `steel-derive`) lets you embed Scheme source code as a Rust expression with interpolated Rust identifiers. It parses the Scheme code at compile time and produces a `Vec<ExprKind>` AST that can be passed to the engine.
+
+```rust
+use steel_derive::steel_quote;
+
+// Interpolate a Rust variable `n` into a Scheme expression
+let n: SteelVal = SteelVal::IntV(10);
+let ast = steel_quote!((+ ,n 1));
+// Equivalent to parsing "(+ 10 1)"
+```
+
+This is useful when you want to programmatically construct Scheme expressions from Rust without string formatting. Use a `,name` prefix for single-value interpolation, or `,@name` for a list splice.
+
+## Async functions
+
+Async Rust functions can also be registered. When called from Scheme they return a `FutureV` — a pending async value. You need to register an `await` helper that drives the future to completion using a shared Tokio runtime. See [Async](/embedding/async) for the full setup.

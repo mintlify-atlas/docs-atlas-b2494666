@@ -1,0 +1,120 @@
+---
+title: "steel/result — Result type reference"
+description: "Reference for Steel's result module: Ok, Err, Result?, unwrap-ok, unwrap-or, and ok-and-then for working with success and error values."
+---
+
+`steel/result` provides a Result type inspired by Rust's `Result<T, E>`. It represents either a successful value (`Ok`) or an error (`Err`). Load with `(require "steel/result")`.
+
+```scheme
+(require "steel/result")
+```
+
+<Note>
+Rust functions registered with `engine.register_fn` that return `Result<T, E>` automatically map `Ok(v)` to the value `v` and `Err(e)` to a Steel error that propagates up the call stack. The `steel/result` module provides a tagged Result type for Steel-level code where you want to handle errors as values rather than exceptions.
+</Note>
+
+## Constructors
+
+| Function | Description |
+|----------|-------------|
+| `(Ok value)` | Wrap a success value |
+| `(Err message)` | Wrap an error value |
+
+```scheme
+(define success (Ok 42))
+(define failure (Err "something went wrong"))
+```
+
+## Predicates
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `Ok?` | `(Ok? v) -> bool?` | Is an Ok value? |
+| `Err?` | `(Err? v) -> bool?` | Is an Err value? |
+| `Result?` | `(Result? v) -> bool?` | Is Ok or Err? |
+
+```scheme
+> (Ok? (Ok 10))      ;; => #t
+> (Err? (Err "oops")) ;; => #t
+> (Ok? (Err "oops"))  ;; => #f
+> (Result? (Ok 5))    ;; => #t
+```
+
+## Extracting values
+
+### `unwrap-ok`
+
+Extract the Ok value, raising an error if Err:
+
+```scheme
+(unwrap-ok result) -> any/c
+```
+
+```scheme
+> (unwrap-ok (Ok 42))          ;; => 42
+> (unwrap-ok (Err "bad"))      ;; error: tried to unwrap an Err
+```
+
+### `unwrap-or`
+
+Extract the Ok value, or return a default if Err:
+
+```scheme
+(unwrap-or result default) -> any/c
+```
+
+```scheme
+> (unwrap-or (Ok 42) 0)        ;; => 42
+> (unwrap-or (Err "bad") 0)    ;; => 0
+```
+
+### `ok-and-then`
+
+Chain operations on Ok values; short-circuits on Err:
+
+```scheme
+(ok-and-then result func) -> Result?
+```
+
+```scheme
+(define (safe-sqrt n)
+  (if (negative? n)
+      (Err "negative input")
+      (Ok (sqrt n))))
+
+(ok-and-then (Ok 16) safe-sqrt)    ;; => (Ok 4.0)
+(ok-and-then (Err "bad") safe-sqrt) ;; => (Err "bad")
+```
+
+## Contract combinator
+
+### `Result/c`
+
+Contract combinator for functions returning Result:
+
+```scheme
+(Result/c ok-contract err-contract)
+```
+
+```scheme
+(define/contract (parse-int s)
+  (->/c string? (Result/c integer? string?))
+  (let ([n (string->number s)])
+    (if n (Ok (exact->inexact n)) (Err (string-append "not a number: " s)))))
+
+(parse-int "42")    ;; => (Ok 42.0)
+(parse-int "abc")   ;; => (Err "not a number: abc")
+```
+
+## Pattern matching
+
+```scheme
+(require "steel/result")
+
+(define result (Ok 100))
+
+(cond
+  [(Ok?  result) (displayln "Success: " (unwrap-ok result))]
+  [(Err? result) (displayln "Error: " result)])
+;; => Success: 100
+```

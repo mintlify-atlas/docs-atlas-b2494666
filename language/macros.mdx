@@ -1,0 +1,255 @@
+---
+title: "Macros: syntax-rules, syntax-case, and Hygienic Expansion"
+description: "How to write hygienic macros in Steel using define-syntax, syntax-rules, and syntax-case, including ellipsis patterns, wildcards, and macro exports."
+---
+
+Steel implements hygienic macros through `syntax-rules` and `syntax-case`, the same macro systems used in standard Scheme. Macros in Steel are first-class: they can be exported from modules and required by other files just like any other symbol. Because macros operate at the level of syntax rather than values, they can introduce new binding forms, short-circuit evaluation, and generate code that would be tedious or impossible to write by hand.
+
+<CardGroup cols={2}>
+  <Card title="syntax-rules" icon="list-tree">
+    Pattern-matching macro transformer. Define a set of `[pattern template]` clauses; the first match is expanded.
+  </Card>
+  <Card title="syntax-case" icon="brackets-curly">
+    Lower-level primitive underlying `syntax-rules`. Allows arbitrary Scheme code in the transformation.
+  </Card>
+  <Card title="Ellipsis patterns" icon="ellipsis">
+    The `...` marker matches zero or more repetitions of the preceding sub-pattern, enabling variadic macros.
+  </Card>
+  <Card title="Hygienic expansion" icon="shield">
+    Names introduced by a macro do not capture names used by the caller. Lexical scope is fully preserved.
+  </Card>
+</CardGroup>
+
+## `define-syntax` and `syntax-rules`
+
+The `define-syntax` form binds a name to a macro transformer. The transformer is typically expressed with `syntax-rules`, which uses a sequence of pattern-template pairs:
+
+```scheme
+(define-syntax or
+  (syntax-rules ()
+    [(or) #f]
+    [(or x) x]
+    [(or x y) (let ([z x])
+                (if z z y))]
+    [(or x y ...) (or x (or y ...))]))
+
+(or #f #f #t)  ;; => #true
+```
+
+Each clause is written as `[pattern template]`. The macro expander tries each pattern in order and uses the template of the first match. The `...` (ellipsis) in `y ...` means "zero or more occurrences of `y`".
+
+The above `or` macro expands into something equivalent to:
+
+```scheme
+((λ (__z)
+     (if __z __z ((λ (__z) (if __z __z #t)) #f)))
+   #f)
+```
+
+<Note>
+Steel's macros are hygienic: names introduced in the template do not capture names used by the caller. The `z` binding in the `or` template above will not shadow any `z` in the calling code.
+</Note>
+
+## Pattern matching in `syntax-rules`
+
+### Literals
+
+The first argument to `syntax-rules` is a list of literal identifiers — symbols that must appear verbatim in the input (not as pattern variables):
+
+```scheme
+(define-syntax my-if
+  (syntax-rules (then else)
+    [(my-if condition then consequent else alternate)
+     (if condition consequent alternate)]))
+
+(my-if (> 3 2) then 'yes else 'no)  ;; => 'yes
+```
+
+### Ellipsis patterns
+
+The `...` ellipsis matches zero or more repetitions of the preceding sub-pattern:
+
+```scheme
+(define-syntax catchall
+  (syntax-rules ()
+    [(_ a ...) '(a ...)]))
+
+(catchall)          ;; => '()
+(catchall a)        ;; => '(a)
+(catchall a b)      ;; => '(a b)
+```
+
+A pattern can have one element before the ellipsis:
+
+```scheme
+(define-syntax catchall-but-one
+  (syntax-rules ()
+    [(_ a ... b) b]))
+
+(catchall-but-one 'x)      ;; => 'x
+(catchall-but-one x '(y))  ;; => '(y)
+```
+
+Nested ellipsis patterns are supported:
+
+```scheme
+(define-syntax multiple-ellipsis
+  (syntax-rules ()
+    [(_ (a ...) ...) '((a ...) ...)]))
+
+(multiple-ellipsis (1) (a b))  ;; => '((1) (a b))
+```
+
+### Wildcards
+
+Use `_` as a wildcard that matches any input without binding it as a pattern variable:
+
+```scheme
+(define-syntax wildcards
+  (syntax-rules ()
+    [(_ a _ (b _)) '(a b)]))
+
+(wildcards x ignored (y (ignored2)))  ;; => '(x y)
+```
+
+<Warning>
+`_` cannot be used in the template — wildcards match input but do not bind names. Using `_` in a template position is an error.
+</Warning>
+
+## `syntax-case`
+
+`syntax-case` is the lower-level macro primitive that `syntax-rules` is built on. It gives you access to the raw syntax object and allows arbitrary Scheme code in the transformation:
+
+```scheme
+(define-syntax swap!
+  (lambda (stx)
+    (syntax-case stx ()
+      [(_ a b)
+       #'(let ([tmp a])
+           (set! a b)
+           (set! b tmp))])))
+```
+
+`syntax-case` is most useful when the transformation depends on computed values or when you need to inspect the structure of the input in ways that `syntax-rules` patterns cannot express.
+
+## Hygiene in detail
+
+Hygienic macros ensure that identifiers introduced by a macro do not interfere with identifiers in the calling context. Consider this example:
+
+```scheme
+(define bound-x 3)
+
+(define-syntax lexical-capture
+  (syntax-rules ()
+    [(_) bound-x]))
+
+(let ([bound-x 'inner])
+  (lexical-capture))  ;; => 3, not 'inner
+```
+
+The `bound-x` reference inside the macro body refers to the `bound-x` that was in scope when the macro was *defined*, not where it is used. This is lexical hygiene in action.
+
+Steel enforces hygiene for pattern variables too. Macros that expand into other macros preserve the namespace separation: inner macros that exist only in the originating module are not exposed to the requiring module.
+
+## Macro expansion into `define/contract`
+
+Macros can expand into other special forms, including `define/contract`:
+
+```scheme
+(define-syntax t
+  (syntax-rules ()
+    [(t a)
+     (begin
+       (define/contract (_t b)
+         (->/c number? number?)
+         (add1 b))
+       (_t a))]))
+
+(t 10)  ;; => 11
+```
+
+<Tip>
+Macros that expand into `define/contract` are a clean way to generate type-checked helper functions on demand without polluting the surrounding scope with intermediate names.
+</Tip>
+
+## Exporting and importing macros
+
+Macros defined with `define-syntax` are exported from modules the same way as ordinary values. You simply list the macro name in `provide`:
+
+<CodeGroup>
+
+```scheme provide.scm
+(provide foo-bar)
+
+(define-syntax foo-bar
+  (syntax-rules ()
+    [(foo-bar x) (displayln "Hello world!")]))
+```
+
+```scheme main.scm
+(require "provide.scm")
+
+(foo-bar x)  ;; expands to (displayln "Hello world!")
+```
+
+</CodeGroup>
+
+<Note>
+The module system keeps macro namespaces separate. A macro that expands into other macros defined in the originating module will work correctly, but those helper macros will not be accessible in the requiring module.
+</Note>
+
+Macros can also expand into private values (not listed in `provide`); those values remain inaccessible from the requiring module.
+
+## Writing a macro step by step
+
+<Steps>
+  <Step title="Identify the repetition">
+    Look for code that follows a regular pattern you want to abstract. For example, a series of `(if cond (do-something) #f)` branches can become an `and`-like macro.
+  </Step>
+  <Step title="Write the base cases first">
+    Start with patterns for zero and one argument to anchor the recursion:
+
+    ```scheme
+    (define-syntax my-and
+      (syntax-rules ()
+        [(my-and) #t]
+        [(my-and x) x]))
+    ```
+  </Step>
+  <Step title="Add the recursive case with ellipsis">
+    Use `...` in the pattern to capture remaining arguments, and call the macro recursively in the template:
+
+    ```scheme
+    (define-syntax my-and
+      (syntax-rules ()
+        [(my-and) #t]
+        [(my-and x) x]
+        [(my-and x y ...)
+         (let ([t x])
+           (if t (my-and y ...) #f))]))
+
+    (my-and #t #t #f)  ;; => #false
+    (my-and 1 2 3)     ;; => 3
+    ```
+  </Step>
+</Steps>
+
+## Error cases to avoid
+
+<AccordionGroup>
+  <Accordion title="Missing body in a clause">
+    Every clause must have exactly one template. A pattern with no body is an error: `"syntax-rules requires only one pattern to one body"`.
+  </Accordion>
+  <Accordion title="Repeated pattern variables">
+    Using the same name twice in a single pattern is an error: `"repeated pattern variable a"`. This includes using the macro name as a variable.
+  </Accordion>
+  <Accordion title="Multiple ellipses at the same level">
+    A single sub-pattern may have at most one ellipsis: `"pattern with more than one ellipsis"`. Nested patterns each get their own ellipsis.
+  </Accordion>
+  <Accordion title="Ellipsis in the tail position of a dotted pair">
+    Writing `(a . ...)` is illegal in both patterns and templates: `"ellipsis cannot appear as list tail"`.
+  </Accordion>
+  <Accordion title="Missing ellipsis in template">
+    Using a pattern variable that was bound under `...` without a corresponding `...` in the template is caught at compile time: `"missing ellipsis: pattern variable needs at least 1 levels of repetition"`.
+  </Accordion>
+</AccordionGroup>

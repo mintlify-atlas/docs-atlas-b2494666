@@ -1,0 +1,257 @@
+---
+title: "Collections: Lists, Vectors, Hash Maps, and Streams"
+description: "A practical guide to Steel's immutable collections — lists, vectors, hash maps, hash sets, and lazy streams — with core operations for each type."
+---
+
+Steel's built-in collections are immutable by default. Lists use a VList representation for efficient functional operations; vectors use RRB trees; hash maps and hash sets use hash array mapped tries (HAMTs). All of these support efficient functional updates: operations that "modify" a collection return a new version rather than changing the original. This design makes sharing data across function calls safe without defensive copying.
+
+<CardGroup cols={2}>
+  <Card title="Lists" icon="list">
+    VList-based linked structures. The default sequence type, optimized for `cons`, `car`, `cdr`, `map`, and `filter`.
+  </Card>
+  <Card title="Vectors" icon="table-columns">
+    Immutable vectors use RRB trees for O(log n) functional update and lookup. Mutable vectors support in-place `vector-set!`.
+  </Card>
+  <Card title="Hash maps" icon="table">
+    HAMT-based persistent maps. `hash-insert` and `hash-ref` return new maps without modifying the original.
+  </Card>
+  <Card title="Lazy streams" icon="infinity">
+    Infinite sequences constructed with `stream-cons`. Only the requested prefix is ever evaluated.
+  </Card>
+</CardGroup>
+
+## Lists
+
+Lists are the default sequence type in Steel. They are constructed with `list` or by using the quoted list syntax:
+
+```scheme
+(list 1 2 3 4 5)
+(list)
+(list "hello" "world")
+(list "composite" 'data 100)
+(list (list "nested" "list"))
+```
+
+The quote shorthand `'(...)` constructs a list without evaluating its contents:
+
+```scheme
+(list (+ 1 2) (+ 3 4))  ;; => '(3 7)            — evaluated
+'((+ 1 2) (+ 3 4))       ;; => '((+ 1 2) (+ 3 4)) — not evaluated
+```
+
+### `car`, `cdr`, and `cons`
+
+`car` extracts the first element; `cdr` returns everything after it; `cons` prepends an element:
+
+```scheme
+(car (list 10 20 30))  ;; => 10
+(cdr (list 10 20 30))  ;; => '(20 30)
+
+(cons 1 (list 2 3))    ;; => '(1 2 3)
+(cons 1 (list))        ;; => '(1)
+```
+
+### Higher-order list operations
+
+<CodeGroup>
+
+```scheme map
+(map (lambda (x) (* x x)) '(1 2 3 4 5))
+;; => '(1 4 9 16 25)
+
+;; Multi-list map
+(map + '(1 2 3) '(4 5 6))
+;; => '(5 7 9)
+```
+
+```scheme filter
+(filter even? '(1 2 3 4 5 6))
+;; => '(2 4 6)
+
+(filter (lambda (n) (> n 3)) '(1 2 3 4 5))
+;; => '(4 5)
+```
+
+```scheme foldl / foldr
+;; foldl processes left to right, accumulator first
+(foldl + 0 '(1 2 3 4 5))   ;; => 15
+(foldl cons '() '(1 2 3))  ;; => '(3 2 1)
+
+;; foldr processes right to left
+(foldr cons '() '(1 2 3))  ;; => '(1 2 3)
+```
+
+</CodeGroup>
+
+### Other list operations
+
+```scheme
+(length '(a b c))             ;; => 3
+(append '(a) '(b c d))        ;; => '(a b c d)
+(reverse '(a b c))            ;; => '(c b a)
+(list-ref '(a b c d) 2)       ;; => 'c
+(member (list 'a) '(b (a) c)) ;; => '((a) c)
+(assoc (list 'a) '(((a)) ((b)))) ;; => '((a))
+```
+
+### Pairs
+
+Pairs (improper lists) use `cons` with a non-list second argument. They are displayed using dot notation:
+
+```scheme
+(cons 10 20)          ;; => '(10 . 20)
+(car (cons 10 20))    ;; => 10
+(cdr (cons 10 20))    ;; => 20
+
+;; Improper list
+(cons 1 (cons 2 3))   ;; => (1 2 . 3)
+```
+
+<Note>
+Prefer proper lists for most uses. Improper lists have a different internal representation and are not compatible with list operations like `length` or `map`.
+</Note>
+
+## Vectors
+
+Steel has two kinds of vectors: immutable (backed by RRB trees) and mutable.
+
+### Immutable vectors
+
+Constructed with `immutable-vector` or the `#(...)` literal syntax:
+
+```scheme
+(immutable-vector 10 20 30) ;; => '#(10 20 30)
+'#(1 2 3)                   ;; quoted vector literal
+```
+
+```scheme
+(vector? #(1 2 3))              ;; => #true
+(vector-length #(a b c))        ;; => 3
+(vector-ref '#(1 1 2 3 5 8) 5)  ;; => 8
+(vector->list '#(dah dah didah)) ;; => '(dah dah didah)
+(list->vector '(dididit dah))    ;; => #(dididit dah)
+```
+
+Slicing and copying:
+
+```scheme
+(vector-copy #(a b c))          ;; => #(a b c)
+(vector-copy #(a b c) 1)        ;; => #(b c)
+(vector-copy #(a b c) 1 2)      ;; => #(b)
+(vector-append #(a b c) #(d e)) ;; => #(a b c d e)
+```
+
+### Mutable vectors
+
+Constructed with `vector`. Mutation operations end in `!`:
+
+```scheme
+(let ([vec (vector 1 2 3 4 5)])
+  (vector-set! vec 2 99)
+  vec)
+;; => #(1 2 99 4 5)
+
+(let ([v (make-vector 5)])
+  (for-each (lambda (i) (vector-set! v i (* i i))) '(0 1 2 3 4))
+  v)
+;; => #(0 1 4 9 16)
+```
+
+```scheme
+(vector-fill! vec 'x)         ;; fills entire vector with 'x
+(vector-fill! vec 'x 2 4)     ;; fills indices 2 and 3
+(vector-copy! dest 1 src 0 2) ;; copies src[0..2] into dest starting at index 1
+```
+
+<Warning>
+Mutable vector operations mutate the vector in place. If you need to share vectors safely across function calls, use immutable vectors backed by RRB trees instead.
+</Warning>
+
+## Hash maps
+
+Hash maps are constructed with `hash`, passing alternating key-value arguments. All operations return new maps:
+
+```scheme
+(hash 'a 10 'b 20)  ;; => '#hash((b . 20) (a . 10))
+```
+
+```scheme
+(hash? (hash 'a 1))                   ;; => #true
+(hash-insert (hash 'a 1) 'b 2)        ;; => '#hash((a . 1) (b . 2))
+(hash-ref (hash 'a 10 'b 20) 'a)      ;; => 10
+(hash-contains? (hash 'a 1) 'a)       ;; => #true
+(hash-contains? (hash 'a 1) 'z)       ;; => #false
+(hash-keys->list (hash 'a 1 'b 2))    ;; => '(a b)
+(hash-values->list (hash 'a 1 'b 2))  ;; => '(1 2)
+(hash-length (hash 'a 1 'b 2))        ;; => 2
+```
+
+<Tip>
+`hash-insert` is a functional update — it returns a new hash map and does not modify the original. Steel's HAMT implementation makes this efficient with structural sharing.
+</Tip>
+
+## Hash sets
+
+Hash sets are built on top of hash maps and share the same implementation characteristics:
+
+```scheme
+(hashset 10 20 30 30 40)  ;; => (set 40 30 10 20) — duplicate 30 is removed
+```
+
+```scheme
+(set? (hashset 1 2 3))                ;; => #true
+(hashset-contains? (hashset 1 2 3) 2) ;; => #true
+(hashset-contains? (hashset 1 2 3) 9) ;; => #false
+(hashset-insert (hashset 1 2) 3)       ;; returns (set 1 2 3)
+(hashset-length (hashset 10 20 30))    ;; => 3
+```
+
+## Lazy streams
+
+Streams enable potentially infinite sequences without evaluating the full sequence upfront. A stream is a pair of a value and a thunk (a zero-argument lambda) that produces the rest of the stream:
+
+```scheme
+(define (integers n)
+  (stream-cons n (lambda () (integers (+ 1 n)))))
+
+(define nats (integers 0))
+```
+
+```scheme
+(stream-car nats)                             ;; => 0
+(stream-car (stream-cdr nats))                ;; => 1
+(stream-car (stream-cdr (stream-cdr nats)))   ;; => 2
+```
+
+<Steps>
+  <Step title="Define a stream constructor">
+    Use `stream-cons` to pair a value with a thunk for the rest:
+
+    ```scheme
+    (define (integers n)
+      (stream-cons n (lambda () (integers (+ 1 n)))))
+    ```
+  </Step>
+  <Step title="Access stream elements">
+    Use `stream-car` and `stream-cdr` to navigate. Each `stream-cdr` call invokes the thunk to produce the next element:
+
+    ```scheme
+    (stream-car (integers 0))               ;; => 0
+    (stream-car (stream-cdr (integers 0)))  ;; => 1
+    ```
+  </Step>
+  <Step title="Consume with transduce">
+    Use `taking` and `transduce` to pull a finite prefix from an infinite stream:
+
+    ```scheme
+    (transduce (integers 0) (taking 5) (into-list))
+    ;; => '(0 1 2 3 4)
+    ```
+  </Step>
+</Steps>
+
+<Note>
+Streams in Steel use explicit thunks: `(stream-cons val (lambda () rest-expr))`. This is unlike Racket's `delay`-based streams. The `lambda ()` is required to prevent eager evaluation of the tail.
+</Note>
+
+See the [Transducers](/language/transducers) page for more on processing lazy streams efficiently.

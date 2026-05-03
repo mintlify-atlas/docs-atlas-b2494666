@@ -1,0 +1,103 @@
+---
+title: "steel/option — Optional value types reference"
+description: "Reference for Steel's option module: Some, None, Option?, unwrap, and unwrap-or-else for working with optional values and absent results."
+---
+
+`steel/option` provides an Option type for Steel programs, modelled after Rust's `Option<T>`. It represents values that may or may not be present. Load with `(require "steel/option")`.
+
+```scheme
+(require "steel/option")
+```
+
+<Note>
+When Rust functions registered with `engine.register_fn` return `Option<T>`, Steel automatically maps `Some(v)` to the value `v` and `None` to `#false`. The `steel/option` module provides a richer, tagged Option type for Steel-level code.
+</Note>
+
+## Constructors
+
+| Function | Description |
+|----------|-------------|
+| `(Some value)` | Wrap a value in Some |
+| `None` | The absent value |
+
+```scheme
+(define present (Some 42))
+(define absent  None)
+```
+
+## Predicates
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `Some?` | `(Some? v) -> bool?` | Is the value a Some? |
+| `None?` | `(None? v) -> bool?` | Is the value None? |
+| `Option?` | `(Option? v) -> bool?` | Is Some or None? |
+
+```scheme
+> (Some? (Some 10))  ;; => #t
+> (None? None)       ;; => #t
+> (Some? None)       ;; => #f
+> (Option? (Some 5)) ;; => #t
+```
+
+## Extracting values
+
+### `unwrap`
+
+Extract the inner value, raising an error if None:
+
+```scheme
+(unwrap option) -> any/c
+```
+
+```scheme
+> (unwrap (Some 42))  ;; => 42
+> (unwrap None)       ;; error: tried to unwrap a None value
+```
+
+### `unwrap-or-else`
+
+Extract the inner value, or call a thunk if None:
+
+```scheme
+(unwrap-or-else option thunk) -> any/c
+```
+
+```scheme
+> (unwrap-or-else (Some 42) (lambda () 0))  ;; => 42
+> (unwrap-or-else None      (lambda () 0))  ;; => 0
+```
+
+## Contract combinator
+
+### `Option/c`
+
+Contract combinator that wraps a flat contract to apply to the inner value of a Some:
+
+```scheme
+(Option/c inner-contract)
+```
+
+```scheme
+(define/contract (safe-divide x y)
+  (->/c integer? integer? (Option/c integer?))
+  (if (zero? y)
+      None
+      (Some (quotient x y))))
+
+(safe-divide 10 2)  ;; => (Some 5)
+(safe-divide 10 0)  ;; => None
+```
+
+## Pattern matching with Option
+
+```scheme
+(require "steel/option")
+
+(define result (Some 100))
+
+(cond
+  [(Some? result) (displayln "Got: " (unwrap result))]
+  [(None? result) (displayln "Nothing")])
+;; => Got: 100
+```

@@ -1,0 +1,121 @@
+---
+title: "steel/iterators — Generic iterator protocol"
+description: "Reference for Steel's iterator protocol: IntoIterator, StreamIterator, into-iter, iter-next, and iter-for-each for iterating over any collection."
+---
+
+`steel/iterators` implements a generic iterator protocol for Steel collections. Any value that implements the `#:prop:into-iter` struct property can be iterated with `into-iter`. Built-in types (lists, vectors, hash maps) are supported automatically. Load with `(require "steel/iterators")`.
+
+```scheme
+(require "steel/iterators")
+```
+
+## Core types
+
+### IntoIterator
+
+`IntoIterator` is a struct wrapping an iterator object and its `next` function:
+
+```scheme
+(struct IntoIterator (iter-object next-function) #:prop:procedure 1)
+```
+
+Calling an `IntoIterator` advances to the next value, returning `ITERATOR-FINISHED` when exhausted.
+
+### StreamIterator
+
+`StreamIterator` wraps lazy streams:
+
+```scheme
+(struct StreamIterator
+  (iter-instance stream-empty-function stream-first-function stream-next-function))
+```
+
+## Functions
+
+### `into-iter`
+
+Convert a collection into an iterator:
+
+```scheme
+(into-iter obj) -> IntoIterator?
+```
+
+Works with lists, vectors, hash maps, hash sets, strings, and any struct with `#:prop:into-iter`.
+
+```scheme
+(define it (into-iter '(1 2 3)))
+```
+
+### `iter-next`
+
+Advance the iterator and return the next value. Returns `ITERATOR-FINISHED` when done:
+
+```scheme
+(iter-next into-iterator) -> any/c
+```
+
+```scheme
+(define it (into-iter '(10 20 30)))
+(iter-next it)  ;; => 10
+(iter-next it)  ;; => 20
+(iter-next it)  ;; => 30
+(iter-next it)  ;; => ITERATOR-FINISHED
+```
+
+### `iter-for-each`
+
+Apply a function to each element of an iterator:
+
+```scheme
+(iter-for-each iter func) -> void
+```
+
+```scheme
+(iter-for-each (into-iter '(1 2 3))
+               (lambda (x) (displayln x)))
+;; prints 1, 2, 3
+```
+
+### `ITERATOR-FINISHED`
+
+A sentinel value indicating iterator exhaustion:
+
+```scheme
+(define (iter-finished? value)
+  (eq? value ITERATOR-FINISHED))
+```
+
+## Custom iterators
+
+Make your own struct iterable by implementing `#:prop:into-iter`:
+
+```scheme
+(struct Counter (current max)
+  #:prop:into-iter
+  (lambda (self)
+    (IntoIterator
+      (Counter-current self)
+      (lambda (n)
+        (if (>= n (Counter-max self))
+            ITERATOR-FINISHED
+            (begin
+              (let ([next (+ n 1)])
+                (set! n next)
+                n)))))))
+
+(iter-for-each (into-iter (Counter 0 3))
+               displayln)
+;; prints 0, 1, 2
+```
+
+## Stream iterators
+
+```scheme
+(define (integers-from n)
+  (stream-cons n (lambda () (integers-from (+ n 1)))))
+
+(define it (into-stream-iter (integers-from 0)))
+(stream-iter-for-each it (lambda (x)
+  (when (>= x 5) (error "stop"))
+  (displayln x)))
+```

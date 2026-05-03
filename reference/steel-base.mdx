@@ -1,0 +1,147 @@
+---
+title: "steel/base — Steel core prelude reference"
+description: "Reference for steel/base: arithmetic, comparisons, control flow, list predicates, and all functions available by default in every Steel program."
+---
+
+`steel/base` is Steel's default prelude — every function, macro, and value it exports is available in every Steel program without any `require` statement. It combines arithmetic, comparison operators, boolean logic, control flow, and the most commonly used list and type predicates.
+
+## Arithmetic
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `+` | `(+ . nums) -> number?` | Sum of zero or more numbers |
+| `-` | `(- . nums) -> number?` | Difference (negation if one arg) |
+| `*` | `(* . nums) -> number?` | Product of zero or more numbers |
+| `/` | `(/ . nums) -> number?` | Division; returns exact ratio for integers |
+| `abs` | `(abs n) -> number?` | Absolute value |
+| `modulo` | `(modulo a b) -> integer?` | Modulo |
+| `remainder` | `(remainder a b) -> integer?` | Remainder (sign follows dividend) |
+| `quotient` | `(quotient a b) -> integer?` | Integer quotient |
+| `expt` | `(expt base exp) -> number?` | Exponentiation |
+| `sqrt` | `(sqrt n) -> number?` | Square root |
+| `floor` | `(floor n) -> number?` | Round toward negative infinity |
+| `ceiling` | `(ceiling n) -> number?` | Round toward positive infinity |
+| `round` | `(round n) -> number?` | Round to nearest even |
+| `truncate` | `(truncate n) -> number?` | Round toward zero |
+| `min` | `(min x . rest) -> number?` | Minimum |
+| `max` | `(max x . rest) -> number?` | Maximum |
+
+```scheme
+> (+ 1 2 3)    ;; => 6
+> (- 10 3 2)   ;; => 5
+> (* 4 5)      ;; => 20
+> (/ 1 3)      ;; => 1/3  (exact rational)
+> (/ 1 3.0)    ;; => 0.3333333333333333
+> (expt 2 10)  ;; => 1024
+> (sqrt 9)     ;; => 3
+```
+
+## Comparisons
+
+| Function | Description |
+|----------|-------------|
+| `=` | Numeric equality |
+| `<` | Less than |
+| `<=` | Less than or equal |
+| `>` | Greater than |
+| `>=` | Greater than or equal |
+| `equal?` | Structural equality |
+| `eq?` | Identity (pointer) equality |
+| `eqv?` | Value equality for scalars |
+
+```scheme
+> (= 1 1)        ;; => #t
+> (< 1 2 3)      ;; => #t  (variadic)
+> (equal? '(1 2) '(1 2))  ;; => #t
+```
+
+## Boolean
+
+| Function | Description |
+|----------|-------------|
+| `not` | Boolean negation |
+| `and` | Short-circuit and (macro) |
+| `or` | Short-circuit or (macro) |
+
+## Type predicates
+
+| Predicate | Tests for |
+|-----------|-----------|
+| `number?` | Any number |
+| `integer?` | Integer |
+| `real?` | Real number |
+| `boolean?` | `#true` or `#false` |
+| `string?` | String |
+| `symbol?` | Symbol |
+| `pair?` | Non-empty list or pair |
+| `null?` | Empty list `'()` |
+| `list?` | Proper list |
+| `vector?` | Vector |
+| `procedure?` | Callable |
+| `char?` | Character |
+| `void?` | Void value |
+| `hash?` | Hash map |
+
+## Control flow
+
+```scheme
+;; if
+(if (> x 0) 'positive 'non-positive)
+
+;; cond
+(cond
+  [(> x 0) 'positive]
+  [(< x 0) 'negative]
+  [else     'zero])
+
+;; when / unless
+(when   (> x 0) (displayln "positive"))
+(unless (> x 0) (displayln "non-positive"))
+
+;; case
+(case x
+  [(1 2) 'one-or-two]
+  [(3)   'three]
+  [else  'other])
+
+;; begin
+(begin
+  (define y (* x 2))
+  (+ y 1))
+```
+
+## List basics
+
+```scheme
+> (cons 1 '(2 3))   ;; => '(1 2 3)
+> (car '(1 2 3))    ;; => 1
+> (cdr '(1 2 3))    ;; => '(2 3)
+> (list 1 2 3)      ;; => '(1 2 3)
+> (null? '())       ;; => #t
+> (length '(a b c)) ;; => 3
+> (append '(1 2) '(3 4))  ;; => '(1 2 3 4)
+> (reverse '(1 2 3))      ;; => '(3 2 1)
+> (map (lambda (x) (* x 2)) '(1 2 3))   ;; => '(2 4 6)
+> (filter odd? '(1 2 3 4 5))            ;; => '(1 3 5)
+> (apply + '(1 2 3 4))   ;; => 10
+```
+
+## I/O
+
+```scheme
+(display "hello")          ;; prints without newline
+(displayln "hello")        ;; prints with newline
+(newline)                  ;; prints newline
+(write value)              ;; prints machine-readable representation
+```
+
+## String basics
+
+```scheme
+> (string-append "hello" " " "world")  ;; => "hello world"
+> (string-length "hello")              ;; => 5
+> (number->string 42)                  ;; => "42"
+> (string->number "42")                ;; => 42
+> (string->symbol "foo")               ;; => 'foo
+> (symbol->string 'foo)                ;; => "foo"
+```

@@ -1,0 +1,66 @@
+---
+title: "Garbage Collection in Steel"
+description: "Steel's mark-and-sweep GC handles mutable boxed values while immutable data uses reference counting, enabling fast collection of unreachable heap values."
+---
+
+Steel's garbage collector handles only the *mutable* portion of the heap. Immutable values — lists, strings, vectors, hash maps — are managed purely by reference counting and never touch the GC. This split design keeps collection pauses short and predictable.
+
+## What the GC manages
+
+The GC tracks three categories of mutable value:
+
+- **Boxes** — created when a variable is mutated with `set!`. A box is a heap-allocated mutable slot.
+- **Mutable vectors** — vectors created with `make-vector` and modified with `vector-set!`.
+- **Mutable structs** — structs with mutable fields, implemented internally as immutable vectors of boxes.
+
+All other values (immutable lists, strings, symbols, closures, hash maps, hash sets) are managed by reference counting and never enter the GC heap.
+
+## Box representation
+
+A mutable box is a *weak reference* to a reference-counted pointer on the GC heap:
+
+```
+Stack slot
+    │  (weak ref)
+    ▼
+ GC heap entry  ──► (strong RC ptr) ──► actual value
+```
+
+Reading a mutable variable requires two pointer dereferences: the weak pointer into the heap, then the strong reference-counted pointer to the value. Writing updates the value in place through the strong pointer.
+
+<Note>
+Because every heap entry is also reference-counted, Steel can quickly determine whether a heap entry is unreachable by checking whether the strong reference count has dropped to zero — without a full mark-and-sweep traversal. Full mark-and-sweep is only needed to collect cycles among mutable values.
+</Note>
+
+## Collection strategy
+
+The collector runs a mark-and-sweep pass over the GC heap:
+
+1. **Mark** — traverse all roots (the VM stack, globals, open upvalues) and mark every reachable heap entry.
+2. **Sweep** — walk the heap list and free any entry that was not marked.
+
+Because immutable values never appear in the GC heap, the mark phase only needs to trace through mutable boxes and closures that close over mutable variables. This keeps collection pauses proportional to the amount of *mutable* state in use, not the total heap size.
+
+## Selecting the reference counting implementation
+
+The RC mode used for immutable values affects both performance and thread safety. Choose via Cargo features:
+
+```toml Cargo.toml
+# Single-threaded embed — fastest
+steel-core = { git = "https://github.com/mattwparas/steel.git", branch = "master" }
+
+# Thread-safe Arc
+steel-core = { ..., features = ["sync"] }
+
+# Biased RC (default for standalone binary)
+steel-core = { ..., features = ["biased"] }
+
+# Triomphe Arc (no weak-ref overhead)
+steel-core = { ..., features = ["triomphe"] }
+```
+
+See [Memory Management](/internals/memory-management) for a full explanation of each mode, including the BiasedRc thread-local optimization.
+
+## Interaction with the last-use optimization
+
+The GC and the `MOVEREADLOCAL` optimization are complementary. When an immutable value's reference count drops to 1 at a mutation site (e.g., `cons`), Steel mutates the storage in place — avoiding allocation entirely, with no GC involvement. When a mutable box's strong reference count drops to 0, it is freed immediately by the RC machinery without waiting for the next GC cycle.

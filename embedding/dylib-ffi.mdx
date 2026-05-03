@@ -1,0 +1,219 @@
+---
+title: "Dynamic library FFI: building Steel modules in Rust"
+description: "Compile a Rust cdylib crate into a Steel module using FFIModule, declare_module!, and cargo steel-lib, then load it at runtime with #%require-dylib."
+---
+
+Direct embedding — adding `steel-core` as a Cargo dependency — couples your Rust code and your Steel interpreter into a single binary. Dynamic libraries (`cdylib`) decouple them: you compile a Rust crate into a `.so` / `.dylib` / `.dll` file, install it to `$STEEL_HOME/native`, and Steel loads it at runtime when a script calls `#%require-dylib`. This is useful when:
+
+- You want to distribute a Steel extension independently of the host application.
+- You need to wrap a crate that imposes licensing or linking constraints.
+- You want users to be able to install native Steel packages without recompiling the host.
+
+<Warning>
+  Loading shared libraries is inherently unsafe. Steel uses the `abi_stable` crate to make cross-library calls as safe as possible, but you are responsible for ensuring ABI compatibility between the dylib and the Steel version in the host.
+</Warning>
+
+## Step-by-step guide
+
+This guide wraps the `sys-info` crate to expose memory statistics to Steel.
+
+<Steps>
+  <Step title="Create a cdylib crate">
+
+```bash
+cargo new --lib steel-sys-info
+```
+
+This produces:
+
+```
+├── Cargo.toml
+└── src
+    └── lib.rs
+```
+
+  </Step>
+  <Step title="Configure Cargo.toml">
+
+Set `crate-type` to `"cdylib"`, add `steel-core` with the `dylibs` feature, and add `abi_stable`:
+
+```toml Cargo.toml
+[package]
+name = "steel-sys-info"
+version.workspace = true
+edition = "2021"
+
+[lib]
+name = "steel_sys_info"
+crate-type = ["cdylib"]
+
+[dependencies]
+steel-core = { workspace = true, features = ["dylibs", "sync"] }
+abi_stable  = "0.11.1"
+sys-info    = "0.9.1"
+```
+
+<Note>
+  If you are not using the `sync` feature in your host, drop it here too so the features match: `features = ["dylibs"]`.
+</Note>
+
+  </Step>
+  <Step title="Define a wrapper struct">
+
+Because you are implementing traits from the `steel` crate, you cannot implement them directly on `sys_info::MemInfo`. Wrap it:
+
+```rust lib.rs
+struct MemoryInfo {
+    info: sys_info::MemInfo,
+}
+
+impl MemoryInfo {
+    fn total(&self) -> isize { self.info.total as isize }
+    fn avail(&self) -> isize { self.info.avail as isize }
+    fn free(&self) -> isize { self.info.free as isize }
+    fn buffers(&self) -> isize { self.info.buffers as isize }
+    fn cached(&self) -> isize { self.info.cached as isize }
+    fn swap_total(&self) -> isize { self.info.swap_total as isize }
+    fn swap_free(&self) -> isize { self.info.swap_free as isize }
+}
+```
+
+  </Step>
+  <Step title="Implement Custom and declare the module">
+
+`Custom` marks the struct as an opaque Steel value. `declare_module!` generates the C-ABI entry point that Steel calls when loading the library:
+
+```rust lib.rs
+use steel::{
+    declare_module,
+    rvals::Custom,
+    steel_vm::ffi::{FFIModule, RegisterFFIFn},
+};
+
+impl Custom for MemoryInfo {}
+
+declare_module!(create_module);
+
+fn create_module() -> FFIModule {
+    let mut module = FFIModule::new("steel/sys-info");
+
+    module.register_fn("mem-info", || MemoryInfo {
+        info: sys_info::mem_info().unwrap(),
+    });
+
+    module
+        .register_fn("MemoryInfo-total",      MemoryInfo::total)
+        .register_fn("MemoryInfo-avail",      MemoryInfo::avail)
+        .register_fn("MemoryInfo-free",       MemoryInfo::free)
+        .register_fn("MemoryInfo-buffers",    MemoryInfo::buffers)
+        .register_fn("MemoryInfo-cached",     MemoryInfo::cached)
+        .register_fn("MemoryInfo-swap-total", MemoryInfo::swap_total)
+        .register_fn("MemoryInfo-swap-free",  MemoryInfo::swap_free);
+
+    module
+}
+```
+
+`register_fn` on `FFIModule` performs the same `IntoSteelVal`/`FromSteelVal` coercions as the embedded API, wrapped in the ABI-stable layer provided by `abi_stable`.
+
+  </Step>
+  <Step title="Build and install">
+
+From the root of the library, run the `cargo steel-lib` subcommand. It builds the crate and copies the resulting dylib to `$STEEL_HOME/native`:
+
+```bash
+cargo steel-lib
+```
+
+  </Step>
+  <Step title="Use the library from Steel">
+
+Load the library with `#%require-dylib`. The argument is the library file name without the extension. By default this is the `[lib]` name from `Cargo.toml` prefixed with `lib`:
+
+```scheme
+(#%require-dylib "libsteel_sys_info"
+                 (only-in mem-info
+                          MemoryInfo-total
+                          MemoryInfo-avail
+                          MemoryInfo-free
+                          MemoryInfo-buffers
+                          MemoryInfo-cached
+                          MemoryInfo-swap-total
+                          MemoryInfo-swap-free))
+
+(provide current-memory-usage memory-usage-as-percentage)
+
+(define (current-memory-usage #:memory-info (memory-info (mem-info)))
+  (- (MemoryInfo-total memory-info)
+     (MemoryInfo-free memory-info)
+     (MemoryInfo-cached memory-info)))
+
+(define (memory-usage-as-percentage #:memory-info (memory-info (mem-info)))
+  (/ (current-memory-usage #:memory-info memory-info)
+     (MemoryInfo-total memory-info)))
+```
+
+`#%require-dylib` supports the same modifiers as `require`: `only-in`, `prefix-in`, and so on.
+
+  </Step>
+</Steps>
+
+## Calling Steel from a dylib
+
+A dylib can call back into the Steel runtime using `HostRuntimeFunction`. This is useful for registering callbacks — for example, letting Steel code supply a logger that the native library calls:
+
+```rust lib.rs
+use std::sync::OnceLock;
+use steel::steel_vm::ffi::{FFIModule, FFIValue, HostRuntimeFunction, RegisterFFIFn};
+use abi_stable::std_types::{RSliceMut, RString};
+
+static LOGGER: OnceLock<HostRuntimeFunction> = OnceLock::new();
+
+declare_module!(create_module);
+
+fn register_logger_interface(host: HostRuntimeFunction) {
+    LOGGER.set(host).ok().unwrap();
+}
+
+fn log(value: String) {
+    LOGGER
+        .get()
+        .unwrap()
+        .call(RSliceMut::from_mut_slice(&mut [
+            FFIValue::StringV(RString::from(value)),
+        ]))
+        .unwrap();
+}
+
+fn test_logging() {
+    log("Hello world from dylib".to_string());
+}
+
+fn create_module() -> FFIModule {
+    let mut module = FFIModule::new("steel/sys-info");
+
+    module
+        .register_fn("register-logger", register_logger_interface)
+        .register_fn("test-logging", test_logging);
+
+    module
+}
+```
+
+From Steel, pass a lambda wrapped in `function->ffi-function` (provided by `steel/ffi`):
+
+```scheme
+(require-builtin steel/ffi)
+
+(#%require-dylib "libsteel_sys_info"
+                 (only-in register-logger test-logging))
+
+(register-logger (function->ffi-function
+                   (lambda (line) (displayln line))))
+
+(test-logging) ; prints "Hello world from dylib"
+```
+
+<Tip>
+  Store the `HostRuntimeFunction` in a `OnceLock` or `Mutex` so it is accessible from any function in the dylib, not just the one that received it during module initialization.
+</Tip>

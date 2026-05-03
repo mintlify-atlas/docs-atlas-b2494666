@@ -1,0 +1,210 @@
+---
+title: "Installing Steel: CLI, Library, and Nix Options"
+description: "Install the Steel interpreter, forge package manager, language server, and standard library. Also covers embedding steel-core as a Cargo dependency."
+---
+
+Steel can be installed in several ways depending on your use case: as a standalone CLI tool with the full standard library, via Nix, or as a library crate embedded in a Rust project. This page covers all supported installation methods.
+
+## Prerequisites
+
+All installation methods require a working Rust toolchain. Install Rust via [rustup](https://rustup.rs) if you haven't already:
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+## Standalone CLI install
+
+<Steps>
+  <Step title="Clone the repository">
+    Clone the Steel repository and change into the project directory:
+
+    ```bash
+    git clone https://github.com/mattwparas/steel.git
+    cd steel
+    ```
+  </Step>
+
+  <Step title="Run the installer">
+    Run the `xtask install` command to build and install everything:
+
+    ```bash
+    cargo xtask install
+    ```
+
+    This single command installs:
+
+    - `steel` — the main interpreter and CLI
+    - `forge` — the Steel package manager
+    - `cargo-steel-lib` — the dylib installer (also available from within the interpreter)
+    - The Steel language server
+    - The standard library (`cogs` directory)
+  </Step>
+
+  <Step title="Verify the install">
+    Confirm the binary is on your `PATH`:
+
+    ```bash
+    steel --version
+    ```
+
+    Run a quick expression:
+
+    ```bash
+    steel -e "(displayln \"Hello, Steel!\")"
+    ```
+  </Step>
+</Steps>
+
+## Nix
+
+If you manage your environment with Nix, add Steel to your Home Manager configuration:
+
+```nix
+home.packages = [
+  pkgs.steel
+];
+```
+
+## REPL via cargo run (no install)
+
+If you only want to try the REPL without installing the binary, run this from inside the cloned repository:
+
+```bash
+cargo run
+```
+
+This launches the Steel REPL on the current terminal. Exit with `ctrl+c`, `ctrl+d`, or `(quit)`.
+
+## As a Cargo library dependency
+
+To embed Steel in your own Rust application, add the relevant crates to your `Cargo.toml`. All crates are sourced from the Git repository.
+
+<CodeGroup>
+
+```toml steel-core only
+[dependencies]
+steel-core = { git = "https://github.com/mattwparas/steel.git", branch = "master" }
+```
+
+```toml with derive macros
+[dependencies]
+steel-core  = { git = "https://github.com/mattwparas/steel.git", branch = "master" }
+steel-derive = { git = "https://github.com/mattwparas/steel.git", branch = "master" }
+```
+
+```toml with embedded REPL
+[dependencies]
+steel-core = { git = "https://github.com/mattwparas/steel.git", branch = "master" }
+steel-repl = { git = "https://github.com/mattwparas/steel.git", branch = "master" }
+```
+
+</CodeGroup>
+
+| Crate | Purpose |
+|---|---|
+| `steel-core` | The bytecode VM and `Engine` API. Required for all embedding use cases. |
+| `steel-derive` | Derive macros (`#[derive(Steel)]`) for registering Rust structs with Steel. |
+| `steel-repl` | Embeds a full interactive REPL (`run_repl`) in your application. |
+
+<Tip>
+  The workspace version in the repository is `0.8.2` at the time of writing. Using `branch = "master"` always tracks the latest development version.
+</Tip>
+
+### Embedding the REPL
+
+The `steel-repl` crate provides `run_repl`, which runs the Steel REPL until the user exits or an IO error occurs. Users can exit by running `(quit)`, or pressing `ctrl+c` or `ctrl+d`.
+
+```rust
+use steel::steel_vm::engine::Engine;
+
+fn main() {
+    let steel_engine = Engine::new();
+    steel_repl::run_repl(steel_engine).unwrap();
+}
+```
+
+## CLI subcommands
+
+After installation, the `steel` binary supports several subcommands:
+
+| Subcommand | Alias | Description |
+|-----------|-------|-------------|
+| `steel [file]` | — | Run a file, or launch the REPL if no file given |
+| `steel interactive [file]` | `steel r` | Launch the REPL with a file pre-loaded |
+| `steel test [file]` | `steel t` | Run tests in a module (only tests provided values) |
+| `steel bytecode [file]` | `steel b` | Print compiled bytecode for a file |
+| `steel ast [file]` | `steel a` | Print the fully expanded AST |
+| `steel doc` | `steel d` | Generate documentation from Steel source |
+| `steel compile [file]` | `steel c` | Compile a file (experimental) |
+| `steel dylib` | `steel dl` | Build a dylib from the current directory |
+| `steel completions <shell>` | — | Generate shell completion scripts |
+
+```bash
+# Run a script
+steel myscript.scm
+
+# Launch REPL
+steel
+
+# Launch REPL with a file pre-loaded
+steel interactive myscript.scm
+
+# Run tests
+steel test myscript.scm
+
+# Generate shell completions (bash, zsh, fish, etc.)
+steel completions bash > ~/.bash_completion.d/steel
+
+# Generate docs from source
+steel doc --input-path src/ --output-path docs/
+```
+
+The `doc` subcommand accepts these flags:
+- `-i, --input-path <path>` — root path to search for Steel source files (default: current directory)
+- `-o, --output-path <path>` — output path for generated docs (default: `docs/`)
+- `-t, --output-type <type>` — output format (default: `html`)
+
+## STEEL_HOME environment variable
+
+Steel stores its installed packages and standard library in a home directory. The resolution order is:
+
+1. `$STEEL_HOME` — if this environment variable is set, Steel uses it.
+2. XDG base directories — if present, Steel follows the XDG spec.
+3. `$HOME/.steel` — the default fallback.
+
+To customize the install location, set `STEEL_HOME` before running `cargo xtask install` or launching Steel:
+
+```bash
+export STEEL_HOME="$HOME/.config/steel"
+cargo xtask install
+```
+
+## Directory structure after install
+
+After running `cargo xtask install`, the Steel home directory contains:
+
+```
+$STEEL_HOME/
+├── bin/
+│   ├── steel            # Main interpreter binary
+│   ├── forge            # Package manager
+│   └── cargo-steel-lib  # Dylib installer
+├── cogs/                # Standard library (.scm files)
+└── packages/            # Packages installed by forge
+```
+
+<Note>
+  The Steel API is pre-1.0 and may change at any time. Backwards compatibility is maintained where possible, but breaking changes can occur.
+</Note>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Run your first Scheme expression and register a Rust function with Steel.
+  </Card>
+  <Card title="Language guide" icon="book" href="/language/values-and-types">
+    Learn the Steel language: values, functions, collections, macros, and modules.
+  </Card>
+</CardGroup>

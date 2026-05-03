@@ -1,0 +1,116 @@
+---
+title: "steel/lists — List operations reference"
+description: "Complete reference for Steel's steel/lists module: cons, car, cdr, map, filter, foldl, append, and all list manipulation functions."
+---
+
+`steel/lists` provides Steel's full list API. Lists in Steel appear as classic Scheme cons cells but are implemented internally as unrolled linked lists (similar to vlists), giving O(n/64) indexed access and enabling in-place mutation optimizations when the reference count is 1.
+
+<Note>
+Steel does not have improper lists in the traditional sense — pairs are just two-element lists. `(cons 1 2)` creates a pair `'(1 . 2)`, not a cons cell with an atom in the cdr.
+</Note>
+
+## Construction
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `list` | `(list . vals) -> list?` | Create a list from arguments |
+| `cons` | `(cons a d) -> pair?` | Prepend element |
+| `make-list` | `(make-list n val) -> list?` | List of n copies of val |
+| `range` | `(range start end) -> list?` | Integer range `[start, end)` |
+| `list-copy` | `(list-copy lst) -> list?` | Shallow copy |
+
+```scheme
+> (list 1 2 3 4)            ;; => '(1 2 3 4)
+> (cons 0 '(1 2 3))         ;; => '(0 1 2 3)
+> (make-list 3 'x)          ;; => '(x x x)
+> (range 0 5)               ;; => '(0 1 2 3 4)
+```
+
+## Access
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `car` | `(car l) -> any/c` | First element |
+| `cdr` | `(cdr l) -> list?` | Rest of the list |
+| `list-ref` | `(list-ref l n) -> any/c` | Element at index n (O(n/64)) |
+| `first` | `(first l) -> any/c` | Alias for `car` |
+| `second` | `(second l) -> any/c` | Second element |
+| `third` | `(third l) -> any/c` | Third element |
+| `last` | `(last l) -> any/c` | Last element |
+
+```scheme
+> (car '(1 2 3))      ;; => 1
+> (cdr '(1 2 3))      ;; => '(2 3)
+> (list-ref '(a b c) 1) ;; => 'b
+> (last '(1 2 3))     ;; => 3
+```
+
+## Predicates
+
+| Function | Description |
+|----------|-------------|
+| `null?` | Empty list? |
+| `pair?` | Non-empty list or pair? |
+| `list?` | Proper list? |
+| `member` | `(member v l)` — first sublist where car = v, or `#f` |
+| `memv` | Like `member` but uses `eqv?` |
+| `assoc` | `(assoc key alist)` — association list lookup |
+
+## Transformation
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `map` | `(map f lst ...) -> list?` | Apply f to each element |
+| `filter` | `(filter pred lst) -> list?` | Keep elements satisfying pred |
+| `foldl` | `(foldl f init lst) -> any` | Left fold |
+| `foldr` | `(foldr f init lst) -> any` | Right fold |
+| `for-each` | `(for-each f lst)` | Side-effecting map |
+| `append` | `(append lst ...) -> list?` | Concatenate lists |
+| `reverse` | `(reverse lst) -> list?` | Reverse |
+| `flatten` | `(flatten lst) -> list?` | Flatten nested lists |
+| `list-tail` | `(list-tail l n) -> list?` | Drop first n elements |
+
+```scheme
+> (map (lambda (x) (* x x)) '(1 2 3 4))
+;; => '(1 4 9 16)
+
+> (filter even? '(1 2 3 4 5 6))
+;; => '(2 4 6)
+
+> (foldl + 0 '(1 2 3 4 5))
+;; => 15
+
+> (foldr cons '() '(1 2 3))
+;; => '(1 2 3)
+
+> (append '(1 2) '(3 4) '(5))
+;; => '(1 2 3 4 5)
+```
+
+## Sorting and searching
+
+```scheme
+> (sort '(3 1 4 1 5 9 2 6) <)
+;; => '(1 1 2 3 4 5 6 9)
+
+> (member 3 '(1 2 3 4))
+;; => '(3 4)
+
+> (assoc 'b '((a . 1) (b . 2) (c . 3)))
+;; => '(b . 2)
+```
+
+## Conversion
+
+| Function | Description |
+|----------|-------------|
+| `list->string` | List of chars to string |
+| `string->list` | String to list of chars |
+| `list->vector` | List to immutable vector |
+| `vector->list` | Vector to list |
+| `list->hashset` | List to hash set |
+
+```scheme
+> (list->string '(#\h #\i))   ;; => "hi"
+> (string->list "hi")          ;; => '(#\h #\i)
+```

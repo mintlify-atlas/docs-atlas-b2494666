@@ -1,0 +1,231 @@
+---
+title: "Contracts: define/contract, ->/c, and Higher-Order Checking"
+description: "How Steel's higher-order contracts work: define/contract, the ->/c combinator, flat contracts, higher-order function contracts, and blame on violation."
+---
+
+Steel implements higher-order contracts inspired by Racket's design. Contracts express behavioral specifications for functions and values, checked at runtime. The `define/contract` macro provides ergonomic syntax for attaching contracts to function definitions, and the `->/c` combinator describes the contract for a function — specifying predicates for each argument and the return value. Because contracts are values bound to functions, they travel with the function as it is passed around.
+
+<CardGroup cols={2}>
+  <Card title="Flat contracts" icon="shield-check">
+    Predicate-based contracts on individual arguments and return values. Checked immediately on function call.
+  </Card>
+  <Card title="Higher-order contracts" icon="arrow-right-arrow-left">
+    Contracts on function arguments. Not checked when the function is received — checked when the function is actually called.
+  </Card>
+  <Card title="contract/out" icon="file-contract">
+    Attach contracts at module boundaries using `provide`. The contract fires for callers outside the module.
+  </Card>
+  <Card title="Blame tracking" icon="triangle-exclamation">
+    Steel identifies the violating party when a contract is broken. Full blame tracking is a work in progress.
+  </Card>
+</CardGroup>
+
+## Flat contracts with `define/contract`
+
+A flat contract checks a single value using a predicate. Attach one to a function with `define/contract` and the `->/c` form:
+
+```scheme
+;; Arguments and return value must all satisfy their predicates
+(define/contract (test x y)
+    (->/c even? even? odd?)
+    (+ x y 1))
+
+(test 2 2)  ;; => 5
+```
+
+If a caller violates the argument contract, Steel raises a contract violation:
+
+```scheme
+(define/contract (test-violation x y)
+    (->/c even? even? odd?)
+    (+ x y 1))
+
+(test-violation 1 2)  ;; contract violation — 1 is not even
+```
+
+The last predicate in `->/c` is always the return contract. All preceding predicates are argument contracts, in order.
+
+<Note>
+The `->/c` combinator takes one or more predicates. All except the last are applied to arguments in order; the last is applied to the return value: `(->/c arg1? arg2? ... return?)`.
+</Note>
+
+## Contracts are values
+
+Contracts are bound to function values, not merely to names. Because functions are first-class values in Steel, you can pass a contracted function around and the contract travels with it:
+
+```scheme
+;; Higher-order contracts — the function argument itself has a contract
+(define/contract (higher-order func y)
+    (->/c (->/c even? odd?) even? even?)
+    (+ 1 (func y)))
+
+(higher-order (lambda (x) (+ x 1)) 2)   ;; => 4
+
+(define/contract (higher-order-violation func y)
+    (->/c (->/c even? odd?) even? even?)
+    (+ 1 (func y)))
+
+(higher-order-violation (lambda (x) (+ x 2)) 2)  ;; contract violation
+;; (lambda (x) (+ x 2)) returns even, but ->/c requires odd
+```
+
+## Contracts on function arguments are checked on application
+
+A contract placed on a function *argument* is not checked when the function is received — it is checked when that argument is actually *called*. This distinction matters when a function returns a contracted function:
+
+```scheme
+(define/contract (output)
+    (->/c (->/c string? int?))
+    (lambda (x) 10))
+
+(define/contract (accept func)
+    (->/c (->/c string? int?) string?)
+    "cool cool cool")
+
+(accept (output))  ;; => "cool cool cool"
+;; The function returned by (output) matches the (->/c string? int?) contract
+;; on accept's argument, so no violation.
+```
+
+When the contracts are incompatible, the violation fires when the contracted function is actually applied:
+
+```scheme
+;; Different contracts on the argument
+(define/contract (accept-violation func)
+    (->/c (->/c string? string?) string?)
+    (func "applesauce")
+    "cool cool cool")
+
+(accept-violation (output))  ;; contract violation
+;; (output) returns a (->/c string? int?) function
+;; but accept-violation expects (->/c string? string?)
+;; The violation fires when func is called inside accept-violation
+```
+
+## Delayed checking with returned functions
+
+A function that returns a contracted function defers contract checking to the point of the outer call:
+
+```scheme
+(define/contract (generate-closure)
+    (->/c (->/c string? int?))
+    (lambda (x) 10))
+
+;; accept-violation declares it returns (->/c string? string?)
+;; but actually returns (->/c string? int?) from generate-closure
+(define/contract (accept-violation)
+    (->/c (->/c string? string?))
+    (generate-closure))
+
+((accept-violation) "test")  ;; contract violation
+;; The violation fires when the returned function is called with "test"
+```
+
+<Tip>
+When debugging contract violations on higher-order functions, check the contract on the *returned* function, not just the arguments. The violation may be deferred until the returned value is applied.
+</Tip>
+
+## Contract compatibility vs. subtyping
+
+Contracts are checked at the point of use, not structurally compared. A subtly different case illustrates this:
+
+```scheme
+(define/contract (output)
+    (->/c (->/c string? int?))
+    (lambda (x) 10.2))
+
+(define/contract (accept)
+    (->/c (->/c string? number?))
+    (output))
+
+((accept) "test")  ;; contract violation
+```
+
+Even though `int?` implies a number, the contract declared on `output` says the returned function produces `int?`. The value `10.2` satisfies `number?` but fails `int?`. The contract on `output`'s return type is what gets enforced when the returned function is applied — the `number?` from `accept` does not override it.
+
+<Warning>
+Contracts are not structurally compared for compatibility. A function that satisfies a narrower contract (`->/c string? int?`) does not automatically satisfy a broader one (`->/c string? number?`). The declared contract on the originating function is what is enforced.
+</Warning>
+
+## Contracts in modules with `contract/out`
+
+Contracts can be declared at module boundaries using `contract/out` in `provide`:
+
+<CodeGroup>
+
+```scheme export.scm
+(provide
+    (contract/out my-fun-contracted-function (->/c int? int? int?)))
+
+(define/contract (my-fun-contracted-function x y)
+  (->/c int? int? int?)
+  (+ x y))
+```
+
+```scheme main.scm
+(require "export.scm")
+
+(my-fun-contracted-function 3 4)  ;; => 7
+(my-fun-contracted-function "a" 4) ;; contract violation
+```
+
+</CodeGroup>
+
+The contract is enforced when the value crosses the module boundary. Inside the providing module, the contract is not applied. See [Modules](/language/modules) for details.
+
+## Using contracts step by step
+
+<Steps>
+  <Step title="Define the contract shape">
+    Use `->/c` to describe what the function accepts and returns. The last predicate is the return type:
+
+    ```scheme
+    (->/c even? even? odd?)
+    ;; Takes two even numbers, returns an odd number
+    ```
+  </Step>
+  <Step title="Attach the contract with define/contract">
+    Place the contract between the function signature and the body:
+
+    ```scheme
+    (define/contract (test x y)
+        (->/c even? even? odd?)
+        (+ x y 1))
+    ```
+  </Step>
+  <Step title="Call the function normally">
+    Contracts are transparent to callers when they are satisfied:
+
+    ```scheme
+    (test 2 2)  ;; => 5
+    ```
+  </Step>
+  <Step title="Observe a violation">
+    When a contract is violated, Steel raises an error identifying the broken predicate:
+
+    ```scheme
+    (test 1 2)  ;; contract violation — 1 does not satisfy even?
+    ```
+  </Step>
+</Steps>
+
+## Blame semantics
+
+<Note>
+Steel tracks contract violations and reports which party is responsible, but full blame tracking (distinguishing "positive" and "negative" blame as in Racket) is a work in progress. The error messages identify the violated contract and where the violation occurred.
+</Note>
+
+## Summary of `->/c` shape
+
+The `->/c` combinator takes one or more predicates. All predicates except the last are applied to arguments (in order); the last is applied to the return value:
+
+```scheme
+(->/c arg1? arg2? ... return?)
+```
+
+Predicates can themselves be `->/c` contracts for higher-order functions:
+
+```scheme
+(->/c (->/c string? int?) string?)
+;; A function that takes a (string -> int) function and returns a string
+```

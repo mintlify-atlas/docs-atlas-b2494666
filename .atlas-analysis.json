@@ -1,0 +1,116 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "Steel",
+  "projectDescription": "An embeddable and extensible Scheme dialect implemented as a bytecode VM in Rust, supporting R5RS, higher-order contracts, transducers, and a Rust FFI layer.",
+  "theme": "luma",
+  "primaryColor": "#bc574b",
+  "lightColor": "#f9f9f2",
+  "darkColor": "#44535c",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation"
+            ]
+          },
+          {
+            "group": "Language Guide",
+            "pages": [
+              "language/values-and-types",
+              "language/functions-and-definitions",
+              "language/collections",
+              "language/macros",
+              "language/modules",
+              "language/contracts",
+              "language/transducers"
+            ]
+          },
+          {
+            "group": "Embedding in Rust",
+            "pages": [
+              "embedding/overview",
+              "embedding/engine-api",
+              "embedding/registering-functions",
+              "embedding/builtin-modules",
+              "embedding/dylib-ffi",
+              "embedding/async"
+            ]
+          },
+          {
+            "group": "Internals",
+            "pages": [
+              "internals/memory-management",
+              "internals/bytecode-vm",
+              "internals/garbage-collection"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Reference",
+        "groups": [
+          {
+            "group": "Built-in Libraries",
+            "pages": [
+              "reference/builtins-overview",
+              "reference/steel-base",
+              "reference/steel-lists",
+              "reference/steel-strings",
+              "reference/steel-numbers",
+              "reference/steel-hash",
+              "reference/steel-vectors",
+              "reference/steel-io",
+              "reference/steel-filesystem",
+              "reference/steel-process"
+            ]
+          },
+          {
+            "group": "Standard Library",
+            "pages": [
+              "reference/stdlib-overview",
+              "reference/steel-iterators",
+              "reference/steel-async",
+              "reference/steel-option",
+              "reference/steel-result"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "R5RS-compliant Scheme interpreter as a Rust library",
+    "Bytecode virtual machine with tail call optimization",
+    "Higher-order contracts via `define/contract` and `->/c`",
+    "Clojure-inspired transducers for zero-allocation data pipelines",
+    "First-class Rust FFI via `RegisterFn` trait and `BuiltInModule`",
+    "Dynamic library (dylib) support for extending Steel with Rust crates",
+    "Racket-style module system with `require`, `provide`, and hygenic macros",
+    "Immutable-by-default data structures (lists, vectors, hashmaps, hashsets)",
+    "Integrated language server and `forge` package manager",
+    "Biased reference counting with optional mark-and-sweep GC"
+  ],
+  "publicApiSurface": [
+    "steel::steel_vm::engine::Engine",
+    "Engine::new()",
+    "Engine::run(expr: &str) -> Result<Vec<SteelVal>>",
+    "Engine::register_fn(name, func) via RegisterFn trait",
+    "Engine::register_module(module: BuiltInModule)",
+    "Engine::register_steel_module(name, source)",
+    "steel::steel_vm::builtin::BuiltInModule",
+    "steel::steel_vm::ffi::FFIModule",
+    "steel::rvals::SteelVal",
+    "steel::rvals::IntoSteelVal",
+    "steel::rvals::FromSteelVal",
+    "steel::rvals::Custom trait",
+    "steel_derive::steel_quote! macro",
+    "steel::declare_module! macro",
+    "steel_repl::run_repl(engine: Engine)"
+  ]
+}

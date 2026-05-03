@@ -1,0 +1,371 @@
+---
+title: "Transducers: Composable, Allocation-Free Data Pipelines"
+description: "How to use Steel transducers — mapping, filtering, taking, flattening, compose — with transduce and reducers like into-list, into-vector, and into-hashmap."
+---
+
+Transducers in Steel are composable transformation pipelines that process collections without creating intermediate allocations. Inspired by Clojure's transducers, Steel's implementation lets you combine mapping, filtering, taking, and other operations into a single pass over a collection. Each transducer emits an `<#iterator>` object; combining them with `compose` creates a pipeline that is then driven by `transduce`. Transducers work with lists, vectors, hash maps, hash sets, strings, byte vectors, and lazy streams.
+
+<CardGroup cols={2}>
+  <Card title="mapping / filtering / taking" icon="filter">
+    Core transducer constructors. Each returns an `<#iterator>` that can be composed or used directly with `transduce`.
+  </Card>
+  <Card title="compose" icon="link">
+    Chains transducers left to right. Each element flows through every stage before the next element is processed.
+  </Card>
+  <Card title="transduce" icon="play">
+    Drives the pipeline. Takes a collection, a transducer, and a reducer. Returns the accumulated result.
+  </Card>
+  <Card title="Reducers" icon="compress">
+    `into-list`, `into-vector`, `into-hashmap`, `rcount`, `rany`, `revery` — control how results are collected.
+  </Card>
+</CardGroup>
+
+## Basic transducers
+
+Each transducer constructor returns an `<#iterator>`:
+
+```scheme
+(mapping (lambda (x) (+ x 1)))  ;; => <#iterator>
+(filtering even?)                ;; => <#iterator>
+(taking 15)                      ;; => <#iterator>
+```
+
+These are combined with `compose`:
+
+```scheme
+(compose
+    (mapping add1)
+    (filtering odd?)
+    (taking 15))  ;; => <#iterator>
+```
+
+## `transduce`
+
+`transduce` drives the pipeline. It takes a collection, a transducer, and a reducer:
+
+```scheme
+;; Accepts lists
+(transduce (mapping (lambda (x) (+ x 1))) (list 1 2 3 4 5) (into-list))
+;; => '(2 3 4 5 6)
+
+;; Accepts vectors
+(transduce (vector 1 2 3 4 5) (mapping (lambda (x) (+ x 1))) (into-vector))
+;; => '#(2 3 4 5 6)
+```
+
+`transduce` dispatches on the collection type and accepts lists, vectors, hash maps, hash sets, strings, and byte vectors.
+
+## Composing transducers
+
+`compose` chains transducers left to right. Each element passes through all stages before the next element is processed — there are no intermediate collections:
+
+```scheme
+(define xf
+    (compose
+        (mapping add1)
+        (filtering odd?)
+        (taking 5)))
+
+(transduce (range 0 100) xf (into-list))
+;; => '(1 3 5 7 9)
+```
+
+<Tip>
+Because composition is left-to-right, `(compose (mapping f) (filtering p?))` first applies `f` to every element, then discards those where `p?` is false. Swapping the order would filter before mapping.
+</Tip>
+
+## Working with lazy streams
+
+Transducers work natively with lazy streams. You can process an infinite sequence and take only what you need:
+
+```scheme
+(define (integers n)
+    (stream-cons n (lambda () (integers (+ 1 n)))))
+
+(transduce (integers 0) (taking 5) (into-list))
+;; => '(0 1 2 3 4)
+```
+
+<Note>
+Streams in Steel require an explicit thunk for the tail: `(stream-cons val (lambda () rest-expr))`. The `lambda ()` prevents eager evaluation.
+</Note>
+
+## Building a pipeline step by step
+
+<Steps>
+  <Step title="Choose a collection">
+    Transducers accept lists, vectors, hash maps, hash sets, strings, byte vectors, and lazy streams:
+
+    ```scheme
+    (range 0 100)         ;; a list of integers
+    (integers 0)          ;; an infinite lazy stream
+    (vector 1 2 3 4 5)    ;; a mutable vector
+    ```
+  </Step>
+  <Step title="Build the transducer with compose">
+    Combine transformations left to right. Elements flow through every stage in order:
+
+    ```scheme
+    (define xf
+        (compose
+            (mapping add1)
+            (filtering odd?)
+            (taking 5)))
+    ```
+  </Step>
+  <Step title="Choose a reducer">
+    Pick the reducer that matches your desired output type:
+
+    ```scheme
+    (into-list)    ;; produces a list
+    (into-vector)  ;; produces a mutable vector
+    ```
+  </Step>
+  <Step title="Run with transduce">
+    Pass the collection, transducer, and reducer to `transduce`:
+
+    ```scheme
+    (transduce (range 0 100) xf (into-list))
+    ;; => '(1 3 5 7 9)
+    ```
+  </Step>
+</Steps>
+
+## `list-transduce` and typed variants
+
+For finer control, Steel provides type-specific transduce functions. `list-transduce` and its variants follow the signature `(xform reducer collection)`:
+
+```scheme
+;; Keep only odd numbers from a list
+(list-transduce (tfilter odd?) rcons (list 1 2 3 4))
+;; => '(1 3)
+```
+
+The full set of typed transduce functions:
+
+| Function | Input type |
+|---|---|
+| `list-transduce` | list |
+| `vector-transduce` | mutable vector |
+| `hashmap-transduce` | hash map |
+| `hashset-transduce` | hash set |
+| `string-transduce` | string |
+| `bytevector-u8-transduce` | byte vector |
+| `generator-transduce` | generator (thunk) |
+
+## Transducer reference
+
+<AccordionGroup>
+  <Accordion title="mapping / tmap">
+
+`mapping` (or `tmap` in the SRFI-style API) applies a function to each element:
+
+```scheme
+(transduce (list 1 2 3) (mapping (lambda (x) (* x 2))) (into-list))
+;; => '(2 4 6)
+```
+
+  </Accordion>
+  <Accordion title="filtering / tfilter">
+
+`filtering` (or `tfilter`) keeps only elements that satisfy a predicate:
+
+```scheme
+(transduce (list 1 2 3 4 5 6) (filtering even?) (into-list))
+;; => '(2 4 6)
+```
+
+`tremove` keeps elements that do *not* satisfy the predicate:
+
+```scheme
+(list-transduce (tremove odd?) rcons (list 1 2 3 4))
+;; => '(2 4)
+```
+
+  </Accordion>
+  <Accordion title="taking / ttake">
+
+`taking` passes through at most `n` elements, then stops:
+
+```scheme
+(transduce (range 0 1000) (taking 5) (into-list))
+;; => '(0 1 2 3 4)
+```
+
+`ttake-while` continues as long as a predicate holds:
+
+```scheme
+(list-transduce (ttake-while (lambda (x) (< x 5))) rcons (list 1 2 3 4 5 6))
+;; => '(1 2 3 4)
+```
+
+  </Accordion>
+  <Accordion title="dropping / tdrop">
+
+`tdrop` skips the first `n` elements:
+
+```scheme
+(list-transduce (tdrop 2) rcons (list 1 2 3 4 5))
+;; => '(3 4 5)
+```
+
+`tdrop-while` skips elements while a predicate holds:
+
+```scheme
+(list-transduce (tdrop-while (lambda (x) (< x 3))) rcons (list 1 2 3 4 5))
+;; => '(3 4 5)
+```
+
+  </Accordion>
+  <Accordion title="flattening / tflatten">
+
+`tflatten` recursively flattens nested lists:
+
+```scheme
+(list-transduce tflatten rcons (list 1 2 (list 3 4 '(5 6) 7 8)))
+;; => '(1 2 3 4 5 6 7 8)
+```
+
+`tconcatenate` concatenates a list of lists (one level only):
+
+```scheme
+(list-transduce tconcatenate rcons '((1 2) (3 4) (5 6)))
+;; => '(1 2 3 4 5 6)
+```
+
+  </Accordion>
+  <Accordion title="tenumerate">
+
+`tenumerate` pairs each element with its index:
+
+```scheme
+(list-transduce (tenumerate) rcons (list 'a 'b 'c))
+;; => '((0 a) (1 b) (2 c))
+
+;; Start index at 1
+(list-transduce (tenumerate 1) rcons (list 'a 'b 'c))
+;; => '((1 a) (2 b) (3 c))
+```
+
+  </Accordion>
+  <Accordion title="tdelete-duplicates and tdelete-neighbor-duplicates">
+
+`tdelete-duplicates` removes all duplicates across the entire stream:
+
+```scheme
+(list-transduce (tdelete-duplicates) rcons (list 1 2 1 3 2 4))
+;; => '(1 2 3 4)
+```
+
+`tdelete-neighbor-duplicates` removes consecutive duplicates only:
+
+```scheme
+(list-transduce (tdelete-neighbor-duplicates) rcons (list 1 1 2 2 3 1))
+;; => '(1 2 3 1)
+```
+
+  </Accordion>
+  <Accordion title="tsegment and tpartition">
+
+`tsegment` groups elements into chunks of size `n`:
+
+```scheme
+(list-transduce (tsegment 3) rcons (list 1 2 3 4 5 6 7))
+;; => '((1 2 3) (4 5 6) (7))
+```
+
+`tpartition` groups consecutive elements by the result of a function:
+
+```scheme
+(list-transduce (tpartition even?) rcons (list 1 2 4 1 3 5))
+;; => '((1) (2 4) (1 3 5))
+```
+
+  </Accordion>
+  <Accordion title="tadd-between and tzip">
+
+`tadd-between` interposes an element between each pair:
+
+```scheme
+(list-transduce (tadd-between 0) rcons (list 1 2 3))
+;; => '(1 0 2 0 3)
+```
+
+`tzip` pairs each element with an element from another collection:
+
+```scheme
+(list-transduce (tzip (list 'a 'b 'c)) rcons (list 1 2 3))
+;; => '((1 . a) (2 . b) (3 . c))
+```
+
+  </Accordion>
+</AccordionGroup>
+
+## Reducer reference
+
+Reducers dictate how transformed elements are combined into a final result:
+
+| Reducer | Description |
+|---|---|
+| `into-list` / `rcons` | Collect into a list |
+| `into-vector` | Collect into a mutable vector |
+| `new-into-immutable-vector` | Collect into an immutable vector |
+| `into-hashmap` / `new-into-hashmap` | Collect `(key . value)` pairs into a hash map |
+| `into-hashset` / `new-into-hashset` | Collect unique values into a hash set |
+| `rcount` | Count the number of elements |
+| `new-into-sum` | Sum all elements |
+| `new-into-max` | Find the maximum |
+| `new-into-min` | Find the minimum |
+| `new-into-last` | Return the last element |
+| `new-into-nth n` | Return the nth element |
+| `rany pred` | Return the first truthy predicate result, or `#false` |
+| `revery pred` | Return `#true` if all elements satisfy `pred` |
+
+<CodeGroup>
+
+```scheme rcons / into-list
+;; rcons is a transducer-friendly cons that builds a list
+(list-transduce (tfilter odd?) rcons (list 1 2 3 4))
+;; => '(1 3)
+```
+
+```scheme rcount
+;; Count elements passing through the transducer
+(list-transduce (tfilter odd?) rcount (list 1 2 3))
+;; => 2
+```
+
+```scheme rany / revery
+(list-transduce (tfilter odd?) (rany number?) (list 1 2 3))
+;; => #true  — short-circuits on first match
+
+(list-transduce (tmap add1) (revery even?) (list 1 3 5))
+;; => #true  — 2, 4, 6 are all even
+```
+
+```scheme into-hashmap
+;; Each element must be a (key . value) pair
+(list-transduce
+  (mapping (lambda (x) (cons x (* x x))))
+  new-into-hashmap
+  (list 1 2 3 4))
+;; => '#hash((1 . 1) (2 . 4) (3 . 9) (4 . 16))
+```
+
+</CodeGroup>
+
+## Performance
+
+The key advantage of transducers is eliminating intermediate allocations. A chain like `(map f (filter p? lst))` allocates an intermediate list for the `filter` result before `map` runs. The equivalent transducer pipeline processes each element through both stages before moving on, with no intermediate collection:
+
+```scheme
+;; No intermediate allocation — one pass through the data
+(transduce (list 1 2 3 4 5 6 7 8 9 10)
+           (compose (filtering even?) (mapping (lambda (x) (* x x))))
+           (into-list))
+;; => '(4 16 36 64 100)
+```
+
+<Warning>
+`compose` composition is left-to-right, which differs from the right-to-left composition you may be used to from function composition. `(compose f g)` applies `f` first, then `g`.
+</Warning>

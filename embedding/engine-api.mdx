@@ -1,0 +1,218 @@
+---
+title: "Steel Engine API: running Scheme from Rust"
+description: "Complete reference for Engine::new, Engine::run, register_module, register_value, extract, the SteelVal enum variants, and SteelErr error handling."
+---
+
+The `Engine` struct is the primary entry point for embedding Steel. It owns the compiler, the bytecode virtual machine, and all registered modules. Every interaction between your Rust code and Steel — running expressions, registering functions, extracting values — goes through `Engine`.
+
+## Creating an engine
+
+`Engine::new()` initializes a fresh virtual machine with Steel's standard library preloaded:
+
+```rust
+use steel::steel_vm::engine::Engine;
+
+let mut engine = Engine::new();
+```
+
+<Warning>
+  `Engine` is not `Send` or `Sync`. It is tied to the thread it was created on and cannot be moved to or shared with other threads. If you need Steel on a background thread, create a new `Engine` on that thread.
+</Warning>
+
+### Engine variants
+
+| Constructor | Description |
+|------------|-------------|
+| `Engine::new()` | Full engine with standard prelude loaded |
+| `Engine::new_sandboxed()` | Restricted engine — no filesystem, process, or I/O access |
+| `Engine::new_base()` | Engine with only `steel/base` loaded, no stdlib |
+| `Engine::new_raw()` | Minimal engine, no prelude at all |
+
+Use `Engine::new_sandboxed()` when running untrusted Scheme code. It removes access to filesystem and process modules while keeping the core language functional.
+
+```rust
+let mut engine = Engine::new_sandboxed();
+// No access to (read-file-to-string ...) or (spawn-process ...)
+engine.run("(+ 1 2)").unwrap(); // arithmetic still works
+```
+
+## Running expressions
+
+`Engine::run` accepts a string of Scheme source code, compiles it, executes it, and returns the value of every top-level expression:
+
+```rust
+use steel::steel_vm::engine::Engine;
+use steel::SteelVal;
+
+let mut engine = Engine::new();
+
+assert_eq!(
+    engine.run("(+ 1 1)"),
+    Ok(vec![SteelVal::IntV(2)])
+);
+
+// Multiple top-level expressions return multiple values
+assert_eq!(
+    engine.run("(+ 1 2 3 4)\n(+ 5 6 7 8)"),
+    Ok(vec![SteelVal::IntV(10), SteelVal::IntV(26)])
+);
+
+// Errors return Err(SteelErr)
+assert!(engine.run("(+ 1 undefined-identifier)").is_err());
+```
+
+The return type is `Result<Vec<SteelVal>, SteelErr>`. If any expression fails to compile or raises a runtime error, `Err(SteelErr)` is returned and no further expressions in the same string are evaluated.
+
+## Extracting values
+
+After running code that defines variables, you can pull those values back into Rust with `Engine::extract`:
+
+```rust
+use steel::steel_vm::engine::Engine;
+
+let mut vm = Engine::new();
+
+vm.run(r#"
+    (define foo (external-function 10 25))
+    (define bar (option-function "applesauce"))
+"#).unwrap();
+
+let foo = vm.extract::<usize>("foo").unwrap();
+// or let the type be inferred from context
+let bar: String = vm.extract("bar").unwrap();
+```
+
+`extract` is generic over any type that implements `FromSteelVal`. It looks up the named global binding in the engine's environment and attempts the conversion.
+
+## Registering external values
+
+You can also push Rust values directly into the engine's global environment by name:
+
+```rust
+vm.register_external_value("external-struct", external_struct).unwrap();
+```
+
+`register_external_value` is fallible because the conversion from Rust to `SteelVal` can fail for certain types (for example, registering an `Err(T)` value). In practice, well-formed values will not fail.
+
+## Registering modules
+
+### BuiltInModule
+
+Use `Engine::register_module` to attach a `BuiltInModule` — a named collection of Rust functions — to the engine:
+
+```rust
+use steel::steel_vm::builtin::BuiltInModule;
+use steel::steel_vm::engine::Engine;
+
+let mut vm = Engine::new();
+let mut module = BuiltInModule::new("foo/bar");
+
+module.register_fn("baz", || println!("baz"));
+
+vm.register_module(module);
+```
+
+From Scheme:
+
+```scheme
+(require-builtin foo/bar)
+
+(baz) ; prints "baz"
+```
+
+See [Built-in modules](/embedding/builtin-modules) for the full reference.
+
+### Steel source modules
+
+`Engine::register_steel_module` bundles a string of Scheme source code as a named module that other Scheme files can `require`:
+
+```rust
+vm.register_steel_module(
+    "foo/bar.scm".to_string(),
+    r#"
+(provide baz)
+
+(define (baz) (displayln "baz"))
+    "#.to_string(),
+);
+```
+
+From Scheme:
+
+```scheme
+(require "foo/bar.scm")
+
+(baz) ; prints "baz"
+```
+
+## The SteelVal enum
+
+`SteelVal` is the universal value type that crosses the Rust/Scheme boundary. Every Scheme value is represented as a variant:
+
+| Variant | Rust type | Scheme equivalent |
+|---|---|---|
+| `IntV(isize)` | `isize` | exact integer |
+| `NumV(f64)` | `f64` | inexact number |
+| `BoolV(bool)` | `bool` | `#true` / `#false` |
+| `StringV(SteelString)` | `SteelString` | string literal |
+| `CharV(char)` | `char` | character |
+| `ListV(List<SteelVal>)` | `List<SteelVal>` | proper list |
+| `VectorV(SteelVector)` | `SteelVector` | vector `#(...)` |
+| `HashMapV(SteelHashMap)` | `SteelHashMap` | hash table |
+| `HashSetV(SteelHashSet)` | `SteelHashSet` | hash set |
+| `FuncV(fn)` | function pointer | built-in procedure |
+| `Closure(ByteCodeLambda)` | lambda | user-defined lambda |
+| `FutureV(FutureResult)` | `FutureResult` | pending async value |
+| `SymbolV(SteelString)` | `SteelString` | symbol |
+| `Rational(Rational32)` | `Rational32` | exact rational (e.g. `1/3`) |
+| `BigNum(BigInt)` | `BigInt` | arbitrary-precision integer |
+| `BigRational(BigRational)` | `BigRational` | arbitrary-precision rational |
+| `Custom(CustomType)` | trait object | user-defined Rust type via `Custom` trait |
+| `CustomStruct` | `UserDefinedStruct` | Scheme-defined struct |
+| `PortV` | `SteelPort` | input/output port |
+| `Void` | — | `(void)` |
+
+Pattern-match on `SteelVal` directly when you need fine-grained control over what Steel returned:
+
+```rust
+use steel::SteelVal;
+
+match engine.run("(+ 1 2)").unwrap().pop().unwrap() {
+    SteelVal::IntV(n) => println!("got integer: {n}"),
+    SteelVal::NumV(f) => println!("got float: {f}"),
+    other => println!("unexpected: {other:?}"),
+}
+```
+
+## Error handling
+
+`Engine::run` returns `Result<Vec<SteelVal>, SteelErr>`. `SteelErr` carries a message and an optional span. You can display it directly or match on its kind:
+
+```rust
+match engine.run("(/ 1 0)") {
+    Ok(vals) => { /* ... */ }
+    Err(e) => eprintln!("Steel error: {e}"),
+}
+```
+
+Rust functions registered with `register_fn` that return `Result<T, E>` propagate errors as Steel runtime errors — the `Err` variant is converted to a `SteelErr` and bubbles back through the VM. See [Registering functions](/embedding/registering-functions) for details.
+
+## Embedding a REPL
+
+The `steel-repl` crate wraps an `Engine` in an interactive read-eval-print loop. Add it to `Cargo.toml`:
+
+```toml Cargo.toml
+[dependencies]
+steel-repl = { git = "https://github.com/mattwparas/steel.git", branch = "master" }
+```
+
+Then pass your configured engine to `run_repl`:
+
+```rust
+use steel::steel_vm::engine::Engine;
+
+let engine = Engine::new();
+steel_repl::run_repl(engine).unwrap();
+```
+
+`run_repl` blocks until the user presses `ctrl+c`, `ctrl+d`, or calls `(quit)` from within the REPL. Because `Engine` is not `Send`, the REPL must run on the same thread as the engine — or you can `std::thread::spawn` a new thread and create the `Engine` there, as shown in the [async pattern](/embedding/async).

@@ -1,0 +1,74 @@
+---
+title: "steel/async — Async utilities reference"
+description: "Reference for Steel's async module: register-async-executor! for wiring a Tokio runtime and await for resolving futures returned by async Rust functions."
+---
+
+`steel/async` provides the minimal hooks needed to integrate async Rust functions with Steel's synchronous evaluation model. Load it with `(require "steel/async")` or `(require-builtin steel/ffi)` for the lower-level FFI.
+
+Steel does not expose an async `Engine::run`. Instead, you register async Rust functions that return `SteelVal::FutureV`, then drive them with a runtime-provided `await` helper. See the [Async embedding guide](/embedding/async) for the full Rust setup.
+
+## Functions
+
+### `await`
+
+Block on a future value until it resolves:
+
+```scheme
+(await future-val) -> any/c
+```
+
+`await` is not a built-in keyword — it is a function registered by the host application that calls `runtime.block_on(future)`. You must register it yourself in Rust:
+
+```rust
+use steel::rvals::SteelVal;
+
+let runtime = Arc::new(
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap(),
+);
+
+let rt = runtime.clone();
+module.register_fn("await", move |value: SteelVal| {
+    if let SteelVal::FutureV(f) = value {
+        let shared = f.unwrap().into_shared();
+        rt.block_on(shared)
+    } else {
+        Ok(value)
+    }
+});
+```
+
+### `register-async-executor!`
+
+Register a custom async executor function:
+
+```scheme
+(register-async-executor! executor-fn)
+```
+
+This wires up a function that Steel will call when it needs to block on a future.
+
+## Usage example
+
+After registering async functions in Rust (see [Async embedding](/embedding/async)):
+
+```scheme
+(require-builtin my/async/functions)
+
+;; Start two async operations concurrently
+(define res1 (call-test))   ;; returns a FutureV
+(define res2 (call-test))   ;; returns a FutureV
+
+;; Join both futures
+(define combined (futures-join-all res1 res2))
+
+;; Block until both complete
+(await combined)
+;; => '#(10 10)
+```
+
+<Note>
+`futures-join-all` and `await` must be registered by the host Rust application. They are not provided by Steel's standard library directly — the standard library provides the protocol, and the host provides the runtime implementation.
+</Note>

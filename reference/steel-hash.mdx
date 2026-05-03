@@ -1,0 +1,99 @@
+---
+title: "steel/hash — Immutable hash map reference"
+description: "Reference for Steel's steel/hash module: creating, querying, and updating immutable hash maps with hash, hash-insert, hash-ref, hash-keys, and more."
+---
+
+Steel's hash maps are immutable persistent data structures. Operations like `hash-insert` and `hash-remove` return a new map rather than modifying the original. Under the hood they use the `im-rs` (or `imbl`) persistent hash array mapped trie, so updates are O(log n) with structural sharing.
+
+## Creating hash maps
+
+```scheme
+;; Empty hash map
+> (hash)                ;; => '#hash()
+
+;; Key-value pairs (must be even number of args)
+> (hash 'a 10 'b 20)   ;; => '#hash((a . 10) (b . 20))
+
+;; From a list of pairs
+> (list->hashmap '((a . 1) (b . 2)))  ;; => '#hash((a . 1) (b . 2))
+```
+
+## Querying
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `hash-ref` | `(hash-ref map key) -> any/c` | Look up key (error if missing) |
+| `hash-ref/default` | `(hash-ref/default map key default) -> any/c` | Look up with fallback |
+| `hash-contains?` | `(hash-contains? map key) -> bool?` | Key present? |
+| `hash-length` | `(hash-length map) -> integer?` | Number of entries |
+| `hash-keys` | `(hash-keys map) -> list?` | All keys as a list |
+| `hash-values` | `(hash-values map) -> list?` | All values as a list |
+| `hash->list` | `(hash->list map) -> list?` | List of `(key . val)` pairs |
+| `hash->vector` | `(hash->vector map) -> vector?` | Vector of `(key . val)` pairs |
+
+```scheme
+> (define m (hash 'x 1 'y 2 'z 3))
+> (hash-ref m 'x)             ;; => 1
+> (hash-ref/default m 'w 0)   ;; => 0
+> (hash-contains? m 'y)       ;; => #t
+> (hash-length m)              ;; => 3
+> (hash-keys m)                ;; => '(x y z)
+> (hash-values m)              ;; => '(1 2 3)
+```
+
+## Updating
+
+All update operations return a **new** hash map:
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `hash-insert` | `(hash-insert map key val) -> hash?` | Add/replace entry |
+| `hash-remove` | `(hash-remove map key) -> hash?` | Remove entry |
+| `hash-clear` | `(hash-clear map) -> hash?` | Empty the map |
+| `hash-union` | `(hash-union m1 m2) -> hash?` | Merge (m2 wins on conflict) |
+
+```scheme
+> (define m (hash 'a 1))
+> (hash-insert m 'b 2)  ;; => '#hash((a . 1) (b . 2))
+> m                      ;; => '#hash((a . 1)) — original unchanged
+
+> (hash-remove (hash 'a 1 'b 2) 'a)  ;; => '#hash((b . 2))
+```
+
+## Iteration
+
+```scheme
+;; Iterate over key-value pairs
+> (for-each
+    (lambda (pair)
+      (displayln (car pair) " => " (cdr pair)))
+    (hash->list (hash 'a 1 'b 2)))
+
+;; Map over values
+> (hash-map/key (lambda (k v) (+ v 10)) (hash 'a 1 'b 2))
+;; => '#hash((a . 11) (b . 12))
+```
+
+## Performance notes
+
+```scheme
+;; Building a hash map incrementally (the in-place mutation optimization applies)
+(define values-to-insert
+  (map (lambda (n)
+    (cons (number->string n) n)) (range 0 10000)))
+
+(define (hash-insert-loop hmap values)
+  (if (null? values)
+      hmap
+      (let ([p (car values)])
+        (hash-insert-loop
+          (hash-insert hmap (car p) (cdr p))
+          (cdr values)))))
+
+(hash-insert-loop (hash) values-to-insert)
+;; Runs in ~10-20ms due to in-place mutation when RC=1
+```
+
+<Tip>
+When building a hash map in a tight recursive loop, structure the recursion so `hash-insert` receives a map with a reference count of 1. Steel will mutate the underlying trie in place rather than allocating a new copy.
+</Tip>

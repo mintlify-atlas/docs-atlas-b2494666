@@ -1,0 +1,106 @@
+---
+title: "Embedding Steel in Rust: overview and setup"
+description: "Learn how to embed the Steel Scheme interpreter in a Rust application using steel-core, wire up an Engine, and run Scheme expressions from native code."
+---
+
+Steel is designed to run inside your Rust program, not just as a standalone interpreter. You create an `Engine`, register Rust functions and types against it, then hand it Scheme source code to execute. The engine compiles that code to bytecode and runs it on Steel's virtual machine — all on the current thread, with no runtime overhead from cross-thread coordination.
+
+## Crates
+
+<CardGroup cols={2}>
+  <Card title="steel-core" icon="box">
+    The virtual machine, compiler, and embedding API. This is the only required dependency for embedding Steel.
+  </Card>
+  <Card title="steel-derive" icon="code">
+    Derive macros for `Steel`, `FromSteelVal`, and `IntoSteelVal`. Add this when you want to embed custom Rust structs.
+  </Card>
+  <Card title="steel-repl" icon="terminal">
+    An interactive REPL built on top of `Engine`. Useful for exposing a live scripting console in your application.
+  </Card>
+  <Card title="abi_stable" icon="link">
+    Required when building dynamic library modules (`cdylib`) that Steel can load at runtime.
+  </Card>
+</CardGroup>
+
+## Adding dependencies
+
+Add `steel-core` to your `Cargo.toml`:
+
+```toml Cargo.toml
+[dependencies]
+steel-core = { git = "https://github.com/mattwparas/steel.git", branch = "master" }
+```
+
+To embed custom structs, also add `steel-derive`:
+
+```toml Cargo.toml
+[dependencies]
+steel-core  = { git = "https://github.com/mattwparas/steel.git", branch = "master" }
+steel-derive = { git = "https://github.com/mattwparas/steel.git", branch = "master" }
+```
+
+To embed a REPL in your application, add `steel-repl` instead of (or alongside) `steel-core`:
+
+```toml Cargo.toml
+[dependencies]
+steel-repl = { git = "https://github.com/mattwparas/steel.git", branch = "master" }
+```
+
+## Hello world
+
+The minimal embedding creates an `Engine`, passes it a string of Scheme code, and inspects the resulting `Vec<SteelVal>`:
+
+```rust main.rs
+use steel::steel_vm::engine::Engine;
+use steel::SteelVal;
+
+fn main() {
+    let mut engine = Engine::new();
+    let result = engine.run("(+ 1 2 3 4)").unwrap();
+    assert_eq!(result, vec![SteelVal::IntV(10)]);
+}
+```
+
+`Engine::run` compiles and executes every top-level expression in the string and returns the value of each one.
+
+## Architecture
+
+```
+Your Rust code
+     │
+     ▼
+  Engine::run(source)
+     │  compile
+     ▼
+  Bytecode (DenseInstruction[])
+     │  execute
+     ▼
+  SteelThread (bytecode VM)
+     │  produce
+     ▼
+  Vec<SteelVal>
+```
+
+`Engine` is not `Send` or `Sync`. It is bound to the thread it was created on. If you need to run Steel on a background thread, create a fresh `Engine` on that thread.
+
+`SteelVal` is the single value type that crosses the Rust/Scheme boundary. Every Scheme value — integers, booleans, strings, lists, closures — is represented as a variant of `SteelVal`.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Engine API" icon="cpu" href="/embedding/engine-api">
+    Full reference for `Engine::new`, `Engine::run`, module registration, and the `SteelVal` enum.
+  </Card>
+  <Card title="Registering functions" icon="plug" href="/embedding/registering-functions">
+    Register any Rust function with `register_fn` and control type conversions with `IntoSteelVal` and `FromSteelVal`.
+  </Card>
+  <Card title="Built-in modules" icon="package" href="/embedding/builtin-modules">
+    Organize registered functions into named modules and require them from Scheme code.
+  </Card>
+  <Card title="Dynamic library FFI" icon="layers" href="/embedding/dylib-ffi">
+    Build `cdylib` crates that Steel can load at runtime using `#%require-dylib`.
+  </Card>
+  <Card title="Async" icon="zap" href="/embedding/async">
+    Register async Rust functions and drive them from Scheme with a Tokio runtime.
+  </Card>
+</CardGroup>

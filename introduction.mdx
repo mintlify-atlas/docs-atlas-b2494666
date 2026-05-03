@@ -1,0 +1,79 @@
+---
+title: "What is Steel?"
+description: "Steel is an embeddable, R5RS-compliant Scheme dialect in Rust with a bytecode VM, higher-order contracts, transducers, and a first-class Rust FFI layer."
+---
+
+Steel is an embeddable, extensible Scheme dialect implemented in Rust. It runs on a bytecode virtual machine, is largely compliant with the R5RS specification, and optionally includes a JIT compiler via Cranelift. You can use Steel as a standalone interpreter with a REPL, or embed it directly in your Rust application to expose a scripting surface to your users.
+
+<Note>
+  Steel's API is relatively stable but may change at any time while pre-1.0. Care is taken to keep things backwards compatible where possible.
+</Note>
+
+## What is Steel?
+
+Steel is a general-purpose Scheme dialect designed for two primary use cases: running standalone as an interpreter or REPL, and acting as an extension language embedded inside a Rust host application.
+
+Steel takes strong inspiration from Racket. Where Steel deviates from the R5RS spec, it is usually because Racket has similar behavior — for example, Steel does not support mutable pairs natively by default. Support for R7RS is underway.
+
+The interpreter is implemented as a bytecode virtual machine. An optional JIT compiler using Cranelift can be enabled by setting `STEEL_JIT=1` in your environment.
+
+## Key features
+
+<CardGroup cols={2}>
+  <Card title="R5RS compliance" icon="check">
+    Steel implements the R5RS specification. Support for R7RS is in progress. The only missing R5RS feature is `let-syntax`.
+  </Card>
+  <Card title="Modules" icon="package">
+    Organize code with `require` and `provide`, much like Racket. Modules respect hygiene and can export macros.
+  </Card>
+  <Card title="Hygienic macros" icon="code">
+    Full `syntax-rules` and `syntax-case` macro support. Macros are first-class: they can be exported and required like any other symbol.
+  </Card>
+  <Card title="Rust FFI" icon="bolt">
+    A sophisticated FFI layer that treats Rust as a first-class citizen. Register native Rust functions and structs with minimal boilerplate using `IntoSteelVal` and `FromSteelVal`.
+  </Card>
+  <Card title="Immutable data structures" icon="database">
+    Built-in immutable lists, vectors, hashmaps, and hashsets. Functional update patterns are idiomatic in Steel.
+  </Card>
+  <Card title="Higher-order contracts" icon="shield">
+    Attach behavioral contracts to functions and values to enforce invariants at runtime.
+  </Card>
+  <Card title="Language server" icon="terminal">
+    A Steel language server is included for editor integration, providing completions and diagnostics.
+  </Card>
+  <Card title="Package manager" icon="box">
+    `forge` is Steel's package manager for managing and distributing Steel libraries.
+  </Card>
+</CardGroup>
+
+## When to use Steel
+
+**As a standalone interpreter** — Write and run `.scm` files directly with the `steel` binary, or explore interactively in the REPL. Steel ships with a standard library under the `cogs` directory and a package manager (`forge`) for third-party packages.
+
+**Embedded in a Rust application** — Add `steel-core` as a Cargo dependency and create an `Engine` instance. Register native Rust functions and types, then let users write Scheme scripts that call into your application. This is useful for plugin systems, configuration languages, and scripting interfaces.
+
+**Extending Rust applications via FFI** — When you want users to extend your application with native libraries not bundled with the application itself, Steel's dylib FFI layer lets you load compiled Rust code at runtime.
+
+## How Steel compares to alternatives
+
+| | Steel | Racket | Lua | Rhai |
+|---|---|---|---|---|
+| Language | Scheme (R5RS) | Racket (Scheme-based) | Lua | Rhai (Rust-like) |
+| Host language | Rust | C | C | Rust |
+| Embedding | `steel-core` crate | C API | C API | Native Rust |
+| Macros | `syntax-rules`, `syntax-case` | Full macro system | None | Limited |
+| Data structures | Immutable by default | Mixed | Mutable tables | Mixed |
+| FFI | Rust-native | C-based | C-based | Rust-native |
+
+Steel is most similar to embedding Lua, but uses Scheme syntax and provides a Rust-native integration path with no C binding layer.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Create an Engine, run Scheme expressions, and register your first Rust function in under five minutes.
+  </Card>
+  <Card title="Installation" icon="download" href="/installation">
+    Install the standalone CLI, set up the standard library, and configure your environment.
+  </Card>
+</CardGroup>

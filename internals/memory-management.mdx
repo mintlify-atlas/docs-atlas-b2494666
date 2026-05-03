@@ -1,0 +1,101 @@
+---
+title: "Memory Management in Steel"
+description: "How Steel manages memory using reference counting and mark-and-sweep GC, with optimizations for immutable functional data structures."
+---
+
+Steel uses a hybrid memory management strategy: reference counting for immutable values and a mark-and-sweep garbage collector for mutable, heap-allocated boxes. Understanding this model helps you write performant Steel code and configure the right RC implementation when embedding Steel in Rust.
+
+## Value categories
+
+Steel divides values into three categories with distinct memory strategies.
+
+**Unboxed primitives** live directly on the VM stack and are never heap-allocated:
+
+- Characters
+- Booleans
+- Floats (`f64`)
+- Integers (`isize`)
+- The `#<void>` type
+
+**Reference-counted immutable values** are heap-allocated and shared via reference counting:
+
+- Lists
+- Immutable vectors
+- Hash maps
+- Hash sets
+- Strings
+- Pairs
+- Big integers
+- Symbols (most are interned)
+
+**Garbage-collected mutable values** are heap-allocated boxes managed by the mark-and-sweep collector:
+
+- Values created with `set!` (mutable bindings become boxes)
+- Mutable vectors
+- Mutable structs (implemented as immutable vectors with boxes in each slot)
+
+<Note>
+Heap-allocated boxes are weak references to a reference-counted pointer on the heap. Unboxing a mutable location therefore requires two pointer jumps: first the weak pointer to the heap, then the strong pointer to the value. A benefit of this design is that Steel can quickly collect unreachable heap values without a full mark-and-sweep pass.
+</Note>
+
+## Reference counting modes
+
+Steel ships with four reference counting implementations, selectable via Cargo features:
+
+| Mode | Feature flag | Notes |
+|------|-------------|-------|
+| `std::rc::Rc` | default (single-threaded embed) | Fastest, not thread-safe |
+| `std::sync::Arc` | `sync` | Standard atomic RC |
+| `triomphe::Arc` | `triomphe` | Optimized Arc without weak-ref overhead |
+| `steel_rc::BiasedRc` | `biased` | Default for the standalone interpreter |
+
+### BiasedRc
+
+The `BiasedRc` implementation is the default for the standalone `steel` binary. It marks each object with the thread that created it. On the home thread it uses non-atomic (fast) reference count operations; on other threads it uses atomic operations. Steel registers each new thread with a runtime and periodically merges reference counts across threads.
+
+To use BiasedRc when embedding Steel in a Rust application, add the `biased` feature:
+
+```toml Cargo.toml
+steel-core = { git = "https://github.com/mattwparas/steel.git", branch = "master", features = ["biased"] }
+```
+
+## Last-use move optimization
+
+Reference counting incurs overhead every time a value enters or leaves the stack. Steel's compiler reduces this by identifying the *last usage* of each local variable. At that point, instead of cloning the reference-counted pointer (incrementing the count), the VM *moves* the value off the stack — leaving the reference count at 1 and enabling in-place mutation of functional data structures.
+
+### Example: list reversal
+
+```scheme
+(define (reverse input output)
+  (if (null? input)
+    output
+    (reverse (cdr input) (cons (car input) output))))
+
+(reverse (list 10 20 30 40) '())
+;; => '(40 30 20 10)
+```
+
+The compiler emits `MOVEREADLOCAL` for the last use of `input` and `output`:
+
+```
+13    MOVEREADLOCAL0 : 0      input   ;; last use — move, don't clone
+16    MOVEREADLOCAL1 : 1      output  ;; last use — move, don't clone
+```
+
+When the reference count is 1 at a `cons` site, Steel mutates the underlying list storage in place instead of allocating a new list. This turns an O(n) allocation chain into an O(1) push.
+
+A slight rewrite that extracts `(car input)` before passing `input` to `cdr` lets the compiler apply the optimization to both variables:
+
+```scheme
+(define (reverse input output)
+  (if (null? input)
+      output
+      (let ([first-element (car input)])
+        (reverse (cdr input) (cons first-element output)))))
+```
+
+This version reverses a list of 100,000 elements in **23 ms** vs **123 ms** for the original form. The equivalent Racket code takes 2–5 ms.
+
+<Tip>
+Structure recursive functions so each variable's last use appears as late as possible in the call arguments. This maximizes the chance the compiler can emit `MOVEREADLOCAL` and trigger in-place mutation.
+</Tip>

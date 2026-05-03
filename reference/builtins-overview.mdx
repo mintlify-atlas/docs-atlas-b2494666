@@ -1,0 +1,86 @@
+---
+title: "Steel Built-in Libraries Overview"
+description: "All Steel built-in modules available via require-builtin, organized by category with links to detailed per-module reference pages."
+---
+
+Steel ships with a comprehensive set of built-in modules implemented in Rust. These modules are loaded with `require-builtin` from Steel code, or are automatically available in `steel/base` (the default prelude). This page lists all built-in modules by category.
+
+<Note>
+`steel/base` is always available without any `require` statement. All other modules must be explicitly required.
+</Note>
+
+## Core language
+
+| Module | Description |
+|--------|-------------|
+| `steel/base` | Arithmetic, comparisons, control flow, predicates — the full prelude |
+| `steel/constants` | Predefined constants (`void`, `#true`, `#false`) |
+| `steel/identity` | Identity and type predicates (`equal?`, `eq?`, `eqv?`) |
+| `steel/equality` | Structural equality functions |
+| `steel/meta` | Metaprogramming utilities, `eval`, `apply`, environment inspection |
+
+## Data structures
+
+| Module | Description | Reference |
+|--------|-------------|-----------|
+| `steel/lists` | List operations: `cons`, `car`, `cdr`, `map`, `filter`, `append` | [steel/lists](/reference/steel-lists) |
+| `steel/strings` | String and character operations | [steel/strings](/reference/steel-strings) |
+| `steel/numbers` | Numeric operations and math functions | [steel/numbers](/reference/steel-numbers) |
+| `steel/hash` | Immutable hash maps | [steel/hash](/reference/steel-hash) |
+| `steel/sets` | Immutable hash sets | — |
+| `steel/vectors` | Mutable and immutable vectors | [steel/vectors](/reference/steel-vectors) |
+| `steel/immutable-vectors` | Immutable vector operations | — |
+| `steel/streams` | Lazy streams: `stream-cons`, `stream-car`, `stream-cdr` | — |
+| `steel/symbols` | Symbol operations | — |
+| `steel/bytevectors` | Byte vector (u8 array) operations | — |
+
+## I/O and system
+
+| Module | Description | Reference |
+|--------|-------------|-----------|
+| `steel/io` | Basic I/O: `display`, `displayln`, `read-to-string` | [steel/io](/reference/steel-io) |
+| `steel/ports` | Port operations: open, read, write, close | — |
+| `steel/filesystem` | File system: read, write, copy, delete, directory ops | [steel/filesystem](/reference/steel-filesystem) |
+| `steel/process` | Subprocess management: `command`, `spawn-process`, `wait` | [steel/process](/reference/steel-process) |
+| `steel/time` | Timing and sleep functions | — |
+| `steel/random` | Random number generation | — |
+
+## Networking
+
+| Module | Description |
+|--------|-------------|
+| `steel/tcp` | TCP socket operations |
+
+## Transducers
+
+| Module | Description |
+|--------|-------------|
+| `steel/transducers` | `mapping`, `filtering`, `taking`, `transduce` — see [Transducers guide](/language/transducers) |
+
+## Syntax and compilation
+
+| Module | Description |
+|--------|-------------|
+| `steel/syntax` | Syntax object operations for macro writing |
+
+## Ordering and comparison
+
+| Module | Description |
+|--------|-------------|
+| `steel/ord` | Ordering predicates: `<`, `>`, `<=`, `>=` |
+
+## Using built-in modules
+
+```scheme
+;; Require a built-in module (all exports available at top level)
+(require-builtin steel/filesystem)
+
+;; Require with a prefix to avoid name collisions
+(require-builtin steel/filesystem as fs.)
+
+(fs.current-directory) ;; => "/home/user"
+```
+
+<Tip>
+When embedding Steel in Rust, you can also create your own built-in modules using `BuiltInModule` and register them with `engine.register_module(...)`. See [Built-in Modules](/embedding/builtin-modules).
+</Tip>

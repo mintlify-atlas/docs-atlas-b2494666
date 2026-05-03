@@ -1,0 +1,143 @@
+---
+title: "Built-in modules: organizing Rust functions for Steel"
+description: "Group Rust functions into named BuiltInModule instances, require them from Scheme with require-builtin, and bundle Scheme source as loadable modules."
+---
+
+When embedding Steel in a larger application you will typically register dozens of functions. Grouping them into named modules keeps the engine's global namespace clean, mirrors how Steel's own standard library is organized, and gives Scheme code a clear `require-builtin` import path. Steel's `BuiltInModule` type is the mechanism for this.
+
+## Creating a module
+
+Construct a `BuiltInModule` with a forward-slash-separated namespace string, register functions on it, then attach it to the engine:
+
+```rust
+use steel::steel_vm::builtin::BuiltInModule;
+use steel::steel_vm::engine::Engine;
+
+let mut vm = Engine::new();
+let mut module = BuiltInModule::new("foo/bar");
+
+module.register_fn("baz", || println!("baz"));
+
+vm.register_module(module);
+```
+
+`register_fn` on `BuiltInModule` works the same as on `Engine` — it uses `IntoSteelVal` and `FromSteelVal` to handle type conversions automatically.
+
+## Using a module from Scheme
+
+Import the module with the `require-builtin` special form, using the same name string you passed to `BuiltInModule::new`:
+
+```scheme
+(require-builtin foo/bar)
+
+(baz) ; prints "baz"
+```
+
+All exported names are brought into scope in the current module without a prefix.
+
+## Importing with a prefix
+
+To avoid name collisions, import the module with an alias using the `as` form. Every exported name is prefixed with the alias you provide:
+
+```scheme
+(require-builtin foo/bar as quux.)
+
+(quux.baz) ; prints "baz"
+```
+
+The trailing `.` in the alias is a convention — Steel does not enforce it, but it is consistent with how the standard library aliases are written.
+
+## Chaining registrations
+
+`register_fn` returns `&mut BuiltInModule`, so you can chain multiple registrations:
+
+```rust
+module
+    .register_fn("MemoryInfo-total", MemoryInfo::total)
+    .register_fn("MemoryInfo-avail", MemoryInfo::avail)
+    .register_fn("MemoryInfo-free", MemoryInfo::free);
+```
+
+## Registering Steel source code as a module
+
+Sometimes you want to ship a mix of Rust and Scheme code together. `Engine::register_steel_module` bundles a Scheme source string under a virtual module path. Other Scheme files can then `require` it by that path:
+
+```rust
+let mut vm = Engine::new();
+
+vm.register_steel_module(
+    "foo/bar.scm".to_string(),
+    r#"
+(provide baz)
+
+(define (baz) (displayln "baz"))
+    "#.to_string(),
+);
+```
+
+From Scheme:
+
+```scheme
+(require "foo/bar.scm")
+
+(baz) ; prints "baz"
+```
+
+<Note>
+  `register_steel_module` uses a `require` path, not `require-builtin`. The source is compiled the first time the module is required and cached for subsequent requires in the same engine session.
+</Note>
+
+## Example: a complete module
+
+Here is a self-contained example that defines a module with several functions, registers it, and calls into it from Steel:
+
+<Steps>
+  <Step title="Define functions and the module">
+
+```rust
+use steel::steel_vm::builtin::BuiltInModule;
+use steel::steel_vm::engine::Engine;
+
+fn add(a: isize, b: isize) -> isize { a + b }
+fn greet(name: String) -> String { format!("Hello, {name}!") }
+
+fn make_math_module() -> BuiltInModule {
+    let mut m = BuiltInModule::new("myapp/math");
+    m.register_fn("add", add)
+     .register_fn("greet", greet);
+    m
+}
+```
+
+  </Step>
+  <Step title="Register the module with the engine">
+
+```rust
+let mut engine = Engine::new();
+engine.register_module(make_math_module());
+```
+
+  </Step>
+  <Step title="Use the module from Scheme">
+
+```scheme
+(require-builtin myapp/math)
+
+(displayln (add 3 4))       ; 7
+(displayln (greet "world")) ; Hello, world!
+```
+
+Or with a prefix:
+
+```scheme
+(require-builtin myapp/math as math.)
+
+(math.add 3 4)
+```
+
+  </Step>
+</Steps>
+
+## Async modules
+
+If your module contains async Rust functions, you also need to register an `await` helper that drives futures to completion. See [Async](/embedding/async) for the complete pattern.

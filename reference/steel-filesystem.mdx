@@ -1,0 +1,89 @@
+---
+title: "steel/filesystem — File system operations reference"
+description: "Reference for Steel's steel/filesystem module: reading and writing files, directory operations, path manipulation, and file metadata functions."
+---
+
+`steel/filesystem` provides thin wrappers around Rust's `std::fs` API for reading, writing, copying, and deleting files and directories. Load it with `(require-builtin steel/filesystem)`.
+
+```scheme
+(require-builtin steel/filesystem)
+```
+
+## Current directory
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `current-directory` | `(current-directory) -> string?` | Get the working directory |
+| `change-current-directory!` | `(change-current-directory! path)` | Change the working directory |
+| `canonicalize-path` | `(canonicalize-path path) -> string?` | Resolve to absolute path |
+
+```scheme
+> (current-directory)          ;; => "/home/user/projects"
+> (change-current-directory! "src")
+> (current-directory)          ;; => "/home/user/projects/src"
+> (canonicalize-path "../README.md")
+;; => "/home/user/projects/README.md"
+```
+
+## Reading files
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `read-file-to-string` | `(read-file-to-string path) -> string?` | Read entire file as UTF-8 string |
+| `path-exists?` | `(path-exists? path) -> bool?` | Does the path exist? |
+| `is-file?` | `(is-file? path) -> bool?` | Is a regular file? |
+| `is-dir?` | `(is-dir? path) -> bool?` | Is a directory? |
+
+```scheme
+> (read-file-to-string "config.json")
+;; => "{\"key\": \"value\"}\n"
+
+> (path-exists? "myfile.txt")  ;; => #t or #f
+> (is-file? "myfile.txt")      ;; => #t
+> (is-dir? "src")              ;; => #t
+```
+
+## Writing files
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `write-to-file` | `(write-to-file path content)` | Write string to file (overwrite) |
+| `append-to-file` | `(append-to-file path content)` | Append string to file |
+
+```scheme
+> (write-to-file "output.txt" "hello world\n")
+> (append-to-file "output.txt" "another line\n")
+```
+
+## Directory operations
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `create-directory!` | `(create-directory! path)` | Create directory |
+| `delete-directory!` | `(delete-directory! path)` | Delete directory (must be empty) |
+| `delete-file!` | `(delete-file! path)` | Delete a file |
+| `copy-directory-recursively!` | `(copy-directory-recursively! src dst)` | Recursive copy |
+| `read-dir` | `(read-dir path) -> list?` | List directory entries as strings |
+
+```scheme
+> (create-directory! "logs")
+> (read-dir ".")
+;; => '("Cargo.toml" "src" "README.md" ...)
+> (copy-directory-recursively! "src" "src-backup")
+> (delete-directory! "src-backup")
+```
+
+## File metadata
+
+```scheme
+> (file-metadata "myfile.txt")
+;; Returns a metadata object with size, modified time, etc.
+```
+
+## Path manipulation
+
+```scheme
+> (path->extension "script.scm")  ;; => "scm"
+> (path-file-stem "script.scm")   ;; => "script"
+> (filename "path/to/file.txt")   ;; => "file.txt"
+```

@@ -1,0 +1,104 @@
+---
+title: "steel/process — Subprocess management reference"
+description: "Reference for Steel's steel/process module: spawning subprocesses with command, reading stdout/stderr, piping stdin, and waiting for process exit."
+---
+
+`steel/process` lets you spawn and interact with child processes from Steel code. It wraps Rust's `std::process::Command` API. Load it with `(require-builtin steel/process)`.
+
+```scheme
+(require-builtin steel/process)
+```
+
+## Creating a command
+
+```scheme
+;; (command cmd args) -> CommandBuilder?
+(command "/bin/ls" '("-la" "/tmp"))
+(command "echo" '("hello" "world"))
+```
+
+The `command` function returns a `CommandBuilder` that you can configure before spawning.
+
+## Configuring the command
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `with-stdout-piped` | `(with-stdout-piped builder) -> CommandBuilder?` | Capture stdout |
+| `with-stderr-piped` | `(with-stderr-piped builder) -> CommandBuilder?` | Capture stderr |
+| `with-stdin-piped` | `(with-stdin-piped builder) -> CommandBuilder?` | Pipe stdin |
+| `with-current-dir` | `(with-current-dir builder path) -> CommandBuilder?` | Set working dir |
+| `with-env-var` | `(with-env-var builder key val) -> CommandBuilder?` | Set env variable |
+
+## Spawning
+
+```scheme
+;; Spawn and get a ChildProcess handle
+(spawn-process builder) -> Result<ChildProcess?, SteelErr>
+
+;; Example: run ls and capture output
+(define handle
+  (~> (command "/bin/ls" '())
+      with-stdout-piped
+      spawn-process
+      unwrap-ok))
+```
+
+## Reading output
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `child-stdout` | `(child-stdout proc) -> input-port? or #f` | Get stdout port (if piped) |
+| `child-stderr` | `(child-stderr proc) -> input-port? or #f` | Get stderr port (if piped) |
+| `child-stdin` | `(child-stdin proc) -> output-port? or #f` | Get stdin port (if piped) |
+
+```scheme
+(require-builtin steel/process)
+(require-builtin steel/ports)
+
+(define handle
+  (~> (command "/bin/ls" '("-la"))
+      with-stdout-piped
+      spawn-process
+      unwrap-ok))
+
+;; Read all stdout output
+(define output (read-port-to-string (child-stdout handle)))
+(displayln output)
+```
+
+## Waiting for exit
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `wait` | `(wait proc) -> ExitStatus?` | Block until process exits |
+| `process-wait` | Alias for `wait` | |
+| `kill` | `(kill proc)` | Terminate the process |
+
+```scheme
+(define proc (~> (command "sleep" '("1"))
+                 spawn-process
+                 unwrap-ok))
+
+(define status (wait proc))
+```
+
+## Complete example
+
+```scheme
+(require-builtin steel/process)
+(require-builtin steel/ports)
+
+;; Run a command and capture both stdout and stderr
+(define (run-command cmd args)
+  (let* ([builder (~> (command cmd args)
+                      with-stdout-piped
+                      with-stderr-piped)]
+         [proc (unwrap-ok (spawn-process builder))]
+         [out  (read-port-to-string (child-stdout proc))]
+         [err  (read-port-to-string (child-stderr proc))]
+         [_    (wait proc)])
+    (list out err)))
+
+(define result (run-command "echo" '("hello from subprocess")))
+(displayln (car result))  ;; => "hello from subprocess\n"
+```
